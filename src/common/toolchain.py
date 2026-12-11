@@ -208,6 +208,79 @@ def _whisper_fallbacks() -> list[str]:
     ]
 
 
+def xelatex_fallbacks() -> list[str]:
+    """常见 TeX 发行版默认安装位置；只用环境变量 / 家目录 / 系统盘，不写死用户名与盘符。"""
+    home = Path.home()
+    out: list[str] = []
+    if os.name == "nt":
+        local = os.environ.get("LOCALAPPDATA")
+        roaming = os.environ.get("APPDATA")
+        if local:
+            base = Path(local)
+            out += [
+                str(base / "Programs" / "MiKTeX" / "miktex" / "bin" / "x64" / "xelatex.exe"),
+                str(base / "Programs" / "MiKTeX" / "miktex" / "bin" / "xelatex.exe"),
+                str(base / "TinyTeX" / "bin" / "windows" / "xelatex.exe"),
+            ]
+        if roaming:
+            base = Path(roaming)
+            out += [
+                str(base / "MiKTeX" / "miktex" / "bin" / "x64" / "xelatex.exe"),
+                str(base / "TinyTeX" / "bin" / "windows" / "xelatex.exe"),
+            ]
+        out += [
+            str(home / ".TinyTeX" / "bin" / "windows" / "xelatex.exe"),
+            str(repo_root() / "_tools" / "miktex" / "texmfs" / "install" /
+                "miktex" / "bin" / "x64" / "xelatex.exe"),
+        ]
+        system_drive = os.environ.get("SystemDrive")
+        if system_drive:
+            texlive = Path(f"{system_drive}/texlive")
+            if texlive.is_dir():
+                out.extend(str(p) for p in texlive.glob("*/bin/windows/xelatex.exe"))
+        for key in ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"):
+            value = os.environ.get(key)
+            if value:
+                texlive = Path(value) / "texlive"
+                if texlive.is_dir():
+                    out.extend(str(p) for p in texlive.glob("*/bin/windows/xelatex.exe"))
+    elif sys.platform == "darwin":
+        out += ["/Library/TeX/texbin/xelatex", "/usr/local/bin/xelatex",
+                str(home / "Library" / "TinyTeX" / "bin" / "universal-darwin" / "xelatex")]
+        texlive = Path("/usr/local/texlive")
+        if texlive.is_dir():
+            out.extend(str(p) for p in texlive.glob("*/bin/universal-darwin/xelatex"))
+    else:
+        out += ["/usr/bin/xelatex", "/usr/local/bin/xelatex",
+                str(home / "bin" / "xelatex")]
+        texlive = Path("/usr/local/texlive")
+        if texlive.is_dir():
+            out.extend(str(p) for p in texlive.glob("*/bin/*/xelatex"))
+        tiny = home / ".TinyTeX" / "bin"
+        if tiny.is_dir():
+            out.extend(str(p) for p in tiny.glob("*/xelatex"))
+    return out
+
+
+def locate_xelatex(cfg: dict[str, Any] | None = None) -> Path | None:
+    """按 配置 → LOCAL_STUDY_XELATEX → 常见发行版目录 → PATH 的顺序定位 XeLaTeX。"""
+    cfg = cfg or {}
+    configured = str(get(cfg, "paths.xelatex", "") or "").strip()
+    candidates: list[str] = []
+    if configured:
+        candidates.append(configured)
+    env_value = os.environ.get("LOCAL_STUDY_XELATEX", "")
+    if env_value:
+        candidates.append(env_value)
+    candidates.extend(xelatex_fallbacks())
+    candidates.append("xelatex")
+    for item in candidates:
+        found = locate_executable(item)
+        if found:
+            return found
+    return None
+
+
 def probe_rapidocr() -> ToolInfo:
     spec = importlib.util.find_spec("rapidocr_onnxruntime")
     if spec is None:
@@ -268,7 +341,8 @@ def probe_all(cfg: dict[str, Any] | None = None) -> dict[str, ToolInfo]:
         "pdftoppm": probe_executable("pdftoppm", pdftoppm_configured, "",
                                      ("pdftoppm",), ("-v",)),
         "xelatex": probe_executable("xelatex", paths.get("xelatex", ""),
-                                    "LOCAL_STUDY_XELATEX", ("xelatex",), ("-version",)),
+                                    "LOCAL_STUDY_XELATEX", ("xelatex",),
+                                    ("-version",), xelatex_fallbacks()),
     }
 
 

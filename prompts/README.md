@@ -21,8 +21,8 @@
 | `{{media_kind}}` | `video` / `audio` | 扩展名或 `meta.audio_only` |
 | `{{session_dir}}` | `inbox/<id>` | 契约 |
 | `{{work_dir}}` | `work/<id>` | 契约 |
-| `{{output_dir}}` | `output/<id>` | 契约 |
-| `{{pdf_dir}}` | `output/<id>/PDF` | 契约 |
+| `{{output_dir}}` | `output/<prefix>/<id>` | 契约 |
+| `{{pdf_dir}}` | `output/<prefix>/<id>/PDF` | 契约 |
 | `{{archive_dir}}` | `inbox/<id>/_archive` | 契约 |
 | `{{manifest_path}}` | `state/processed.json` | 契约 |
 | `{{stem}}` | `<prefix>_<date>_第3-4节_<topic>` | [src/synthesize](../src/synthesize/README.md) |

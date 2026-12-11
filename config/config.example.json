@@ -58,5 +58,16 @@
       "api_key_env": "LOCAL_STUDY_API_KEY",
       "timeout_sec": 3600
     }
+  },
+  "archive": {
+    "state_file": "state/processed.json",
+    "quarantine_source": true,
+    "quarantine_dir": "_archive"
+  },
+  "session": {
+    "max_sessions_per_run": 4,
+    "budget_minutes": 330,
+    "lock_file": "state/session.lock",
+    "state_file": "state/session_state.json"
   }
 }

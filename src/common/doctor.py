@@ -2,9 +2,11 @@
 """一键环境体检：Python / 媒体工具 / 转写 / OCR / PDF / TeX / 中文字体 / Agent。
 
 用法：
-    python -m src.common.doctor [--json] [--config PATH]
+    python -m src.common.doctor [--json] [--strict] [--config PATH]
 
-退出码：0 无阻断项 / 1 存在阻断项。警告项不影响退出码。
+退出码：
+    默认：只要诊断报告成功生成就返回 0（缺失工具不算进程错误）；
+    --strict：存在阻断项时返回 1，用于部署验收门禁。
 """
 from __future__ import annotations
 
@@ -232,6 +234,8 @@ def main(argv: list[str] | None = None) -> int:
     setup_console()
     parser = argparse.ArgumentParser(description="一键环境体检")
     parser.add_argument("--json", action="store_true", help="输出 JSON 报告")
+    parser.add_argument("--strict", action="store_true",
+                        help="存在阻断项时返回非零（验收门禁）")
     parser.add_argument("--config", default="", help="本机配置文件路径")
     args = parser.parse_args(argv)
     cfg = load_config(args.config or None)
@@ -240,7 +244,9 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:
         _print_report(report)
-    return 0 if report["ok"] else 1
+    if args.strict and not report["ok"]:
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ from src.common.hashing import sha256_bytes, sha256_file
 from src.common.locking import FileLock
 from src.common.logging import JsonlLogger
 from src.common.toolchain import (
-    is_windowsapps_stub, locate_executable, probe_python, probe_rapidocr,
+    is_windowsapps_stub, locate_executable, locate_xelatex, probe_python, probe_rapidocr,
 )
 
 KNOWN_ABC_SHA256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
@@ -141,6 +141,14 @@ class ToolchainTests(unittest.TestCase):
             path = Path(tmp) / "demo-tool.exe"
             path.write_bytes(b"")
             self.assertEqual(locate_executable(path), path.resolve())
+
+    def test_locate_xelatex_env_override(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "xelatex"
+            path.write_bytes(b"")
+            with mock.patch.dict(os.environ, {"LOCAL_STUDY_XELATEX": str(path)},
+                                 clear=False):
+                self.assertEqual(locate_xelatex({}), path.resolve())
 
     def test_probe_python_returns_real_interpreter(self) -> None:
         info = probe_python()

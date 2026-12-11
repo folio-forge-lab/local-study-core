@@ -60,6 +60,17 @@ DEFAULTS: dict[str, Any] = {
             "timeout_sec": 3600,
         },
     },
+    "archive": {
+        "state_file": "state/processed.json",
+        "quarantine_source": True,
+        "quarantine_dir": "_archive",
+    },
+    "session": {
+        "max_sessions_per_run": 4,
+        "budget_minutes": 330,
+        "lock_file": "state/session.lock",
+        "state_file": "state/session_state.json",
+    },
 }
 
 _ENV_MAP: dict[str, tuple[str, str]] = {
@@ -84,6 +95,9 @@ _ENV_MAP: dict[str, tuple[str, str]] = {
     "LOCAL_STUDY_API_ENABLED": ("agents", "api", "enabled"),
     "LOCAL_STUDY_API_BASE_URL": ("agents", "api", "base_url"),
     "LOCAL_STUDY_API_MODEL": ("agents", "api", "model"),
+    "LOCAL_STUDY_MAX_SESSIONS": ("session", "max_sessions_per_run"),
+    "LOCAL_STUDY_BUDGET_MINUTES": ("session", "budget_minutes"),
+    "LOCAL_STUDY_QUARANTINE_SOURCE": ("archive", "quarantine_source"),
 }
 
 

@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from src.common.config import DEFAULTS, deep_merge
-from src.common.doctor import run_doctor
+from src.common.doctor import main, run_doctor
 from src.common.toolchain import ToolInfo
 
 TOOL_NAMES = ("python", "ffmpeg", "ffprobe", "whisper_cli", "whisper_model",
@@ -76,6 +76,15 @@ class DoctorTests(unittest.TestCase):
                             agent=None)
         self.assertFalse(report["ok"])
         self.assertIn("agent", report["errors"])
+
+    def test_cli_exit_codes(self) -> None:
+        report = {"ok": False, "checks": {}, "errors": ["ffmpeg"],
+                  "warnings": [], "hints": {}}
+        with mock.patch("src.common.doctor.load_config", return_value=DEFAULTS), \
+                mock.patch("src.common.doctor.run_doctor", return_value=report), \
+                mock.patch("sys.stdout"):
+            self.assertEqual(main(["--json"]), 0)
+            self.assertEqual(main(["--json", "--strict"]), 1)
 
 
 if __name__ == "__main__":

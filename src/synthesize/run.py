@@ -11,6 +11,7 @@ from ..agent.routes import AgentRouter
 from ..common.atomic import atomic_write_text
 from ..common.config import get, load_config, repo_root, resolve_path
 from ..tasks import ensure_tasks_block, load_tasks
+from .naming import sanitize
 from .prompt_builder import PromptError, build_prompt
 from .validate import validate_delivery
 
@@ -45,11 +46,12 @@ def synthesize_session(session_dir: str | Path, cfg: Mapping[str, Any] | None = 
         resolve_path(get(cfg, "preprocess.work_root", "work"))
     output_base = resolve_path(output_root) if output_root else resolve_path("output")
     work = work_base / session.name
-    output = output_base / session.name
+    meta = _read_json(session / "meta.json")
+    prefix = sanitize(meta.get("notes_prefix") or "notes", max_len=16) or "notes"
+    output = output_base / prefix / session.name
     output.mkdir(parents=True, exist_ok=True)
     if not (work / "context_bundle.md").is_file():
         raise SynthesizeError("缺少 context_bundle.md（请先完成阶段 2.5）。")
-    meta = _read_json(session / "meta.json")
 
     router = router or (None if executor else AgentRouter(cfg))
     mode = "cli" if executor else (router.plan() if router else "none")

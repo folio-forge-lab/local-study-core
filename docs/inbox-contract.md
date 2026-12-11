@@ -30,7 +30,7 @@ inbox/<session_id>/
 - 推荐格式：`YYYY-MM-DD_<slug>`，例如 `2026-03-05_la-12`。
 - 允许字符：ASCII 字母、数字、`-`、`_`、`.`；不含空格与中文，避免 FFmpeg / TeX 路径转义问题。
 - 同一 `session_id` 在整个 `inbox/` 下必须唯一。
-- 该名称同时作为 `work/<session_id>/` 与 `output/<session_id>/` 的目录名。
+- 该名称同时作为 `work/<session_id>/` 与 `output/<prefix>/<session_id>/` 的目录名。
 
 ## 3. 媒体格式
 
@@ -113,6 +113,13 @@ python -m src.preprocess extract inbox/<session_id> --audio-only --force
 `--audio-only` 会强制视频素材也走纯音频链路（`frame_count = 0`）；
 `--work-root` 覆盖默认的 `work/`；`--force` 忽略提取报告缓存。
 
+完整流水线（v0.1）：
+
+```powershell
+python -m src.session run inbox/<session_id>
+python -m src.session batch --max-sessions 2 --budget-minutes 60
+```
+
 阶段 2.5 与课后任务 sidecar：
 
 ```powershell
@@ -124,21 +131,22 @@ python -m src.tasks extract inbox/<session_id> --work-root work --json
 
 ```text
 inbox/<id>/<media>                     阶段 0 发现，等待排队
-        ↓ 阶段 2–4 全部成功
-inbox/<id>/_archive/<media>            阶段 5 移动原素材（SHA-256 复核，绝不覆盖）
-work/<id>/                             中间产物，保留供复习与追溯
-output/<id>/                           笔记源文件与 PDF
+        ↓ 阶段 2–4 完成（编译可降级）
+inbox/<id>/_archive/<media>            阶段 5 可选迁移原素材（SHA-256 复核，绝不覆盖）
+work/<id>/                             中间产物（含 session_report.json），保留供追溯
+output/<prefix>/<id>/                  笔记源文件、PDF、tasks 与 session_manifest.json
 state/processed.json                   追加 archived 记录
 ```
 
-阶段 5 的硬性规则：
+阶段 5 的硬性规则（v0.1）：
 
 1. **只移动、不删除**：任何情况下都不得物理删除原素材。
-2. **先验收、后移动**：PDF 已生成且字节数 > 0、板书 / ASR / OCR / Markdown / TeX 资产齐全，
-   才允许移动。
+2. **文本优先**：Markdown 与 `.tex` 齐全即可归档；PDF 编译失败不阻断归档，
+   在 `session_manifest.json` 中如实记录 `compile.status`。
 3. **同名冲突**：`_archive/` 中已存在同名文件时先比 SHA-256；
    相同则跳过并视为已处理，不同则追加短哈希后缀，严禁覆盖。
-4. **幂等**：原路径已不存在且清单中已有同哈希的 `archived` 记录时，视为已完成并跳过。
+4. **幂等**：同一 `session_id` + 内容哈希已有 `archived` 记录且清单存在时，
+   视为已完成并跳过。
 
 ## 6. 校验清单（阶段 0 必检）
 
@@ -158,16 +166,22 @@ work/<session_id>/
 ├─ extraction_report.json
 ├─ context_bundle.md            （阶段 2.5）
 ├─ context_report.json          （阶段 2.5 警告与统计）
+├─ session_report.json          （阶段 0–5 各阶段结果与降级信息）
 ├─ tasks.json / tasks.md        （课后任务 sidecar，规范名）
 └─ lecture_tasks.json / .md     （兼容别名，内容一致）
 
-output/<session_id>/
+output/<prefix>/<session_id>/
 ├─ <stem>.md
 ├─ <stem>.tex
 ├─ <stem>.docx                                  （可选）
 ├─ <stem>.log                                   （阶段 4 编译日志，必须保留）
 ├─ assets/                                       （笔记引用的板书截图）
-└─ PDF/<stem>.pdf                               （最终成品）
+├─ PDF/<stem>.pdf                               （编译成功时的成品）
+├─ tasks.json / tasks.md                        （课后任务 sidecar）
+├─ extraction_report.json / export_report.json  （阶段报告）
+├─ context_bundle.md                            （阶段 2.5 上下文包）
+└─ session_manifest.json                        （下游工作台稳定接口）
 ```
 
-`stem` 命名口径见 `src/synthesize/README.md` 与 `prompts/session_brief.md`。
+`prefix` 来自 `meta.notes_prefix`（缺省 `notes`），
+清单字段规范见 [src/archive/README.md](../src/archive/README.md)。

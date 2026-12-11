@@ -1,7 +1,58 @@
 # local-study-core
 
-把课堂录像 / 录音与配套讲义，在本地加工成结构化课程笔记（Markdown + PDF）。
-媒体处理全程离线；仅当使用者显式启用 OpenAI 兼容兜底时，提示词文本才会发送到其自配端点。
+把本地课程音视频与课件 PDF **离线精编**为可编译的 LaTeX/PDF 结构化讲义与课后任务清单；
+原始音视频不上传、不联网。
+
+## 首屏导览
+
+### 这是什么
+
+一句话：把 `inbox/` 里的一讲素材，在本机加工成 `output/` 下的 Markdown / LaTeX / PDF
+讲义、`tasks.json` 课后任务清单和 `session_manifest.json` 归档清单。
+
+### 输入 → 输出
+
+```text
+inbox/<session_id>/                 视频或纯音频 + docs/*.pdf + meta.json
+      │  （媒体处理全程本地离线）
+      ▼
+output/<prefix>/<session_id>/
+├─ <stem>.md / <stem>.tex            结构化讲义（可独立编译）
+├─ PDF/<stem>.pdf                    编译成功时生成
+├─ tasks.json / tasks.md             课后任务清单
+└─ session_manifest.json             下游工作台增量消费入口
+```
+
+### 两种快速开始
+
+**方式 A：交给本机 AI Agent**
+
+把下面这句话连同仓库路径交给 Claude Code / Cursor / Qoder 等本地 Agent：
+
+```text
+请阅读本仓库的 AGENT_BOOTSTRAP.md，按步骤完成本机环境探测与接线；
+安装软件或修改系统配置前先征得我同意；最后运行 python -m src.common.doctor --strict，
+把缺失项与修复建议报告给我。不要上传任何素材，不要执行 git commit / push。
+```
+
+**方式 B：手动命令行**
+
+```powershell
+python -m src.common.doctor --strict           # 一键体检（验收门禁）
+python -m src.session run inbox/<session_id>   # 单会话全链路
+python -m src.session batch                    # 批量扫描 inbox/
+```
+
+素材目录规范见 [docs/inbox-contract.md](docs/inbox-contract.md)；
+详细命令、配置与产物布局见第 5 节。
+
+### 项目边界（坦诚说明）
+
+- **纯本地离线引擎**：不包含网课爬虫、平台登录、即时通讯或通知自动化。
+- 仅在使用者显式启用时，才可能把提示词文本发送到其自配的 OpenAI 兼容端点；
+  媒体文件永不上传。
+- **未安装 XeLaTeX 时优雅降级**：完整保留 `.tex` 与 `.md`，
+  编译状态写入 `export_report.json` 与 `session_manifest.json`，不阻断文本讲义交付。
 
 > **合规声明**
 > 本仓库仅包含本地离线媒体处理与笔记合成工具，不包含任何网络抓取或平台认证代码，
@@ -39,12 +90,16 @@ inbox/<session_id>/            素材入口（视频或纯音频 + 可选讲义/
         ▼  阶段 2.5 src/context     本地上下文包（ASR 轴 + 板书 OCR + 教材页码切片）
         │            └─ work/<session_id>/context_bundle.md
         ▼  阶段 3  src/synthesize   渲染提示词 → 调用 CLI Agent → Markdown + TeX
-        │            └─ output/<session_id>/<stem>.{md,tex,docx} + assets/
+        │            └─ output/<prefix>/<session_id>/<stem>.{md,tex,docx} + assets/
         ▼  阶段 4  src/export       TeX 清洗 + 两遍 XeLaTeX → PDF + 编译日志
-        │            └─ output/<session_id>/PDF/<stem>.pdf
-        ▼  阶段 5  src/archive      成品验收 → 原素材移入 _archive → 清单登记
-                     └─ inbox/<session_id>/_archive/ + state/processed.json
+        │            └─ output/<prefix>/<session_id>/PDF/<stem>.pdf
+        ▼  阶段 5  src/archive      成品验收 → 原素材移入 _archive → session_manifest
+                     └─ output/<prefix>/<session_id>/session_manifest.json
+                        + inbox/<session_id>/_archive/ + state/processed.json
 ```
+
+编排入口：`python -m src.session run inbox/<id>`（单会话）或
+`python -m src.session batch`（批量）；`python -m src ...` 等价。
 
 侧链：`src/tasks` 在逐字稿落地后抽取「本讲课后任务」sidecar，作为阶段 3 提示词的强制保留小节。
 其下游的 DDL 入池 / 通知属于私有前端，不在本仓库。
@@ -70,14 +125,14 @@ local-study-core/
 │  ├─ agent/                 ✅ 已实现：任意 CLI 主备 / 熔断 / API 兜底
 │  ├─ tasks/                 ✅ 已实现：课后任务 sidecar（纯静态）
 │  ├─ synthesize/            ✅ 已实现：提示词装配 / 命名 / 交付校验
-│  ├─ session/               阶段 0：扫描、队列、预算、单实例锁（契约）
-│  ├─ export/                阶段 4：TeX 清洗、编译与验收（契约）
-│  ├─ archive/               阶段 5：归档与已处理清单（契约）
+│  ├─ export/                ✅ 已实现：TeX 清洗 / 两遍 XeLaTeX / PDF 验收
+│  ├─ archive/               ✅ 已实现：归档 / session_manifest / 幂等状态
+│  ├─ session/               ✅ 已实现：全链路编排 / 批量 / 锁与预算
 │  └─ README.md              模块契约总览与数据流
 ├─ prompts/                  提示词模板（会话请求 / 笔记底座 / 学科插件）
 │  ├─ session_brief.md       单会话精编请求模板
-│  ├─ note_template.md       通用笔记底座占位
-│  └─ domains/               学科插件占位（math / physics / cs / humanities）
+│  ├─ note_template.md       通用笔记底座
+│  └─ domains/               学科插件（math / physics / cs / humanities）
 ├─ docs/
 │  └─ inbox-contract.md      inbox/<session_id>/ 标准契约全文
 ├─ examples/
@@ -120,35 +175,49 @@ inbox/2026-03-06_seminar/
 
 完整字段、校验规则与归档行为见 [docs/inbox-contract.md](docs/inbox-contract.md)。
 
-## 5. 快速开始
+## 5. 详细命令与产物布局（v0.1）
 
-当前进度：`src/common`（含一键体检 `doctor`）、`src/preprocess`、`src/context`、
-`src/agent`、`src/tasks` 与 `src/synthesize` 已实现并通过单元测试；
-阶段 0 / 4 / 5 仍是契约骨架。
+当前进度：v0.1 全链路闭环已完成——阶段 0–5 全部实现并通过单元测试。
 
 ```powershell
-# 0) 配置完成后先跑一键体检（标准验收步骤）
-python -m src.common.doctor
+# 0) 配置完成后先跑一键体检（--strict 退出码 0 视为接线完成）
+python -m src.common.doctor --strict
 
-# 1) 工具链 / Agent 探测
-python -m src.common.toolchain --json
-python -m src.agent probe --json
-
-# 2) 单元测试（mock 外部进程，不需要本机模型）
+# 1) 单元测试（mock 外部进程与编译，不需要本机模型 / TeX）
 python -m unittest discover -s tests -v
 
-# 3) 阶段 2：提取（合成演示；真实 ASR 可能返回空并按契约失败，属预期）
-python -m src.preprocess extract examples/demo_session --work-root work --audio-only
+# 2) 单会话全链路：extract → tasks → context → synthesize → export → archive
+python -m src.session run inbox/<session_id>
 
-# 4) 阶段 2.5：上下文包
+# 3) 批量扫描 inbox/（数量上限 + 墙钟预算 + 会话级异常隔离）
+python -m src.session batch
+python -m src.session batch --max-sessions 2 --budget-minutes 60 --oldest-first
+
+# 4) 单独重跑某一阶段（排障用）
+python -m src.preprocess extract inbox/<session_id> --work-root work --audio-only
 python -m src.context build inbox/<session_id> --work-root work --json
-
-# 5) 课后任务 sidecar（纯静态，不触达任何外部系统）
 python -m src.tasks extract inbox/<session_id> --work-root work --json
-
-# 6) 阶段 3：提示词装配 + Agent/API + 交付校验
 python -m src.synthesize run inbox/<session_id> --work-root work --output-root output --json
+python -m src.export run inbox/<session_id> --work-root work --output-root output --json
+python -m src.archive run inbox/<session_id> --work-root work --output-root output --json
 ```
+
+### v0.1 产物布局
+
+```text
+output/<prefix>/<session_id>/
+├─ <stem>.md / <stem>.tex / <stem>.log
+├─ PDF/<stem>.pdf                 编译成功时存在
+├─ assets/
+├─ tasks.json / tasks.md          课后任务 sidecar
+├─ extraction_report.json / export_report.json / context_bundle.md
+└─ session_manifest.json          下游工作台增量消费的稳定接口
+```
+
+`session_manifest.json` 的字段规范见
+[src/archive/README.md](src/archive/README.md)；
+编译失败或未安装 XeLaTeX 时仍保留 `.tex` 与全部文本产物，清单中如实记录
+`compile.status`。
 
 配置优先级：内置默认值 < `config/config.local.json` < `.env` / 环境变量。
 两个本机文件均已被 `.gitignore` 忽略；模板见
@@ -159,12 +228,12 @@ python -m src.synthesize run inbox/<session_id> --work-root work --output-root o
 
 部署者（或本机 AI Agent）请按 [AGENT_BOOTSTRAP.md](AGENT_BOOTSTRAP.md) 完成：
 
-1. 用 `python -m src.common.doctor` 一键体检，按提示补齐 Python / FFmpeg /
+1. 用 `python -m src.common.doctor --strict` 一键体检，按提示补齐 Python / FFmpeg /
    转写引擎 / OCR / Poppler / XeLaTeX / 中文字体；
 2. 配置主 / 备 CLI Agent（qoder / codex / claude / gemini 或任意本地命令行工具）；
 3. 若本机没有任何可用 CLI，可显式启用 OpenAI 兼容接口兜底（默认关闭）；
 4. 以 `.env` / 本机私有配置接线，不向仓库写入任何凭据；
-5. 跑通隐私门禁与单元测试后，再继续实现后续阶段。
+5. 跑通隐私门禁、单元测试与 `python -m src.session run ...` 首个会话。
 
 ## 6. 隐私门禁
 

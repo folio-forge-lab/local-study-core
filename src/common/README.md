@@ -35,7 +35,7 @@ load_dotenv(path, override=False)
 | Silero VAD | `paths.whisper_vad_model` / `LOCAL_STUDY_WHISPER_VAD` | 关闭 VAD 并警告 |
 | RapidOCR | `import rapidocr_onnxruntime` | 视频会话阻断；纯音频不受影响 |
 | Poppler | `pdftotext` / `pdftoppm` 或 `LOCAL_STUDY_POPPLER_BIN` | 阶段 2.5 教材切片降级 |
-| XeLaTeX | 配置 / `LOCAL_STUDY_XELATEX` / PATH | 阶段 4 阻断 |
+| XeLaTeX | 配置 / `LOCAL_STUDY_XELATEX` / MiKTeX·TinyTeX·TeX Live 常见目录 / PATH | 阶段 4 阻断（文本产物保留） |
 | CLI Agent | 见 [agent](../agent/README.md) | 阶段 3 阻断（或 API 兜底） |
 
 ```powershell

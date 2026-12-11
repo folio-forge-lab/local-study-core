@@ -35,7 +35,7 @@ CLI Agent。
 2. **交给 Agent 的产物契约**（Agent 直接写入）：
 
 ```text
-output/<session_id>/
+output/<prefix>/<session_id>/
 ├─ <stem>.md         完整 Markdown 笔记
 ├─ <stem>.tex        可独立编译的 XeLaTeX 源文件
 ├─ assets/           笔记引用的板书 / PPT 截图
@@ -48,8 +48,8 @@ output/<session_id>/
 {
   "ok": true,
   "stem": "<prefix>_<date>_第3-4节_<topic>",
-  "markdown_path": "output/<id>/<stem>.md",
-  "tex_path": "output/<id>/<stem>.tex",
+  "markdown_path": "output/<prefix>/<id>/<stem>.md",
+  "tex_path": "output/<prefix>/<id>/<stem>.tex",
   "checks": {
     "markdown_exists": true,
     "tex_exists": true,
@@ -69,11 +69,10 @@ output/<session_id>/
 ### 1. 单回合收口
 
 - 一个会话 = 一个独立的无头 Agent 回合。
-- 回合内必须依序完成：读取缓存 → 精读上下文包 → 写 Markdown → 写 TeX →
-  执行本地编译入口生成 PDF。
-- **归档不由 Agent 执行**：`archive` 阶段在回合结束、产物验收通过后由编排器收口；
-  Agent 不移动、不删除任何原始素材。
-- **禁止**把提取或编译丢到后台后提前结束回合；退出码 0 但产物缺失按失败处理。
+- 回合内必须依序完成：读取缓存 → 精读上下文包 → 写 Markdown → 写 TeX。
+- **编译与归档都不由 Agent 执行**：`export` 与 `archive` 阶段由编排器在回合结束后本地收口；
+  Agent 不运行 XeLaTeX、不移动、不删除任何原始素材。
+- **禁止**把写入丢到后台后提前结束回合；退出码 0 但产物缺失按失败处理。
 - 若本地已预提取（推荐），请求中必须写明「禁止重复运行提取」，避免 Agent 重复烧机时。
 
 ### 2. 效率约束（写入请求模板）
@@ -113,7 +112,7 @@ Agent 交付后必须校验（只校验，不代写内容）：
 
 ### 5. 目录纪律
 
-- Agent 只允许写 `work/<id>/` 与 `output/<id>/`；原素材只读（归档由阶段 5 执行）。
+- Agent 只允许写 `work/<id>/` 与 `output/<prefix>/<id>/`；原素材只读（归档由阶段 5 执行）。
 - 禁止访问其他会话目录与 `_archive/`。
 - 禁止调用联网工具、禁止自行安装软件、禁止删除任何文件。
 

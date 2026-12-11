@@ -1,92 +1,67 @@
-# export · 阶段 4：TeX 编译与成品验收
+# export · 阶段 4：TeX 编译与验收（已实现）
 
-把 Agent 产出的 `<stem>.tex` 编译为最终 PDF，并完成可机器判定的验收。
-编译入口由部署者提供（默认本机 XeLaTeX 两遍），本模块不内置任何 TeX 发行版假设。
+把 Agent 交付的 `<stem>.tex` 清洗后编译两遍 XeLaTeX，PDF 存在且大于 0 字节
+是唯一硬判据；排版 warning 只进报告，不阻断交付。
 
-## 输入
-
-| 来源 | 说明 |
-| --- | --- |
-| `output/<id>/<stem>.tex` | Agent 写出的 XeLaTeX 源文件 |
-| `output/<id>/assets/` | 正文引用的图片 |
-| 编译入口 | 部署者确认的脚本或命令（见 AGENT_BOOTSTRAP.md） |
-| `xelatex` | 本机 TeX 发行版；必须支持中文与模板所需宏包 |
-
-## 输出
-
-```text
-output/<session_id>/
-├─ PDF/<stem>.pdf     最终成品（验收目标）
-├─ <stem>.log         编译日志（验收旁证，必须保留）
-└─ <stem>.docx        可选：Word 版本（不参与硬验收）
+```powershell
+python -m src.export run inbox/<session_id> --work-root work --output-root output --json
+python -m src.export sanitize output/<prefix>/<session_id>/<stem>.tex
 ```
 
-验收报告写入 `work/<id>/export_report.json`：
+## 输入 / 输出
+
+| 项 | 说明 |
+| --- | --- |
+| 输入 | `output/<prefix>/<session_id>/<stem>.tex` |
+| 输出 PDF | `output/<prefix>/<session_id>/PDF/<stem>.pdf` |
+| 编译日志 | `output/<prefix>/<session_id>/<stem>.log` |
+| 机器报告 | `work/<session_id>/export_report.json` |
+| 清理中间件 | 构建目录 `.xelatex-*` 用后即删；`.tex` 源码始终保留 |
+
+## XeLaTeX 定位
+
+顺序：`paths.xelatex` → `LOCAL_STUDY_XELATEX` → 常见发行版目录 → PATH。
+常见目录由 [src/common/toolchain.py](../common/toolchain.py) 的
+`xelatex_fallbacks()` 生成，全部基于环境变量与家目录（MiKTeX、TinyTeX、
+TeX Live 的常见安装位置），不写死用户名或盘符。
+
+## 预清洗（`sanitizer.py`）
+
+只修复无歧义问题，无法安全判定时抛 `UnsafeTeX` 并保留源码：
+
+- 正文环境中未转义的 `_` 与 `&` 转义（数学环境不受影响）；
+- 可安全闭合的行内 `$...$`（跨行 / 含中文 / 以运算符结尾等歧义情况拒绝修复）；
+- 可自动闭合的列表 / 引用 / 对齐类环境；
+- 不触碰 `verbatim` / `lstlisting` / `tikzpicture` 等不透明环境；
+- 含 `\catcode` / `\ExplSyntaxOn` 的文档直接跳过。
+
+## 编译与验收
+
+- `xelatex -interaction=nonstopmode -halt-on-error -no-shell-escape` 两遍；
+- 便携 MiKTeX 自动附加 `-disable-installer`；
+- 构建在独立临时目录，成功后才原子复制到 `PDF/`；
+- **通过硬判据**：两遍退出码为 0 且 PDF > 0 字节；
+- warning（Overfull/Underfull/Missing character 等）只写入报告；
+- 未安装 XeLaTeX / 编译失败：保留 `.tex`、写出报告，返回
+  `status = missing_xelatex | compile_failed | pdf_missing | sanitize_failed`；
+  会话编排仍会继续归档文本产物。
+
+## `export_report.json`
 
 ```json
 {
   "ok": true,
-  "tex_path": "output/<id>/<stem>.tex",
-  "pdf_path": "output/<id>/PDF/<stem>.pdf",
-  "pdf_bytes": 0,
-  "compile_rounds": 2,
-  "log_present": true,
+  "status": "ok",
+  "rounds": 2,
+  "pdf_path": ".../PDF/<stem>.pdf",
+  "pdf_bytes": 12345,
+  "log_path": ".../<stem>.log",
   "log_fatal": false,
-  "warnings": []
+  "warnings": ["Overfull \\hbox ..."],
+  "sanitized": false,
+  "source_preserved": true,
+  "error": ""
 }
 ```
 
-## 关键规则
-
-### 1. 编译前清洗
-
-- 先跑本地 TeX 预清洗：检查 `$$` 成对、数学环境闭合、花括号平衡、
-  表格内竖线未被误转义、Unicode 与全角字符未进入公式环境。
-- 清洗只做**文本层修复**，不得改动模板导言区与宏包集合，
-  不得靠修改编译脚本绕过源文件错误。
-
-### 2. 编译策略
-
-- XeLaTeX **两遍**（目录 / 交叉引用需要第二遍）。
-- 每份最多两轮「编译 → 只读 `.log` 的 Error 行 → 修复源文件 → 重跑」，
-  不允许整篇重读日志。
-- 编译失败时必须保留失败日志，并在报告中摘录前若干条 Error 行。
-- 不得静默切换到其他 TeX 引擎或发行版；入口失效应报环境错误而非降级。
-
-### 3. 验收判定
-
-硬判据（全部满足才算成功）：
-
-1. 编译入口退出码为 0；
-2. `output/<id>/PDF/<stem>.pdf` 存在且字节数 > 0；
-3. PDF 可打开且页数 > 0（可用 `pdfinfo` 或等价库读取）；
-4. 同名 `.log` 存在且不含致命错误（`Fatal error`、`Emergency stop`、
-   `LaTeX Error`、`Undefined control sequence`）。
-
-非阻断项：
-
-- `.log` 缺失：只记警告，不阻断归档与后续流程。
-- PDF 体积偏小（例如 < 100 KB）：只作质量提示，不判失败。
-
-### 4. 图片与资源
-
-- `\includegraphics` 引用的文件必须存在于 `output/<id>/assets/`
-  或 TeX 可解析的相对路径；缺失图片 = 验收失败。
-- 编译产生的 `.aux` / `.toc` / `.out` 等临时文件可清理；
-  `.log` 必须保留。
-
-## 失败模式
-
-| 症状 | 判定 |
-| --- | --- |
-| 两轮修复后仍编译失败 | 失败，保留 `.log`，不进入归档 |
-| PDF 为 0 字节 | 失败 |
-| PDF 缺失但日志显示成功 | 失败（以产物为准） |
-| 图片缺失 | 失败，回到 `synthesize` 补充 |
-
-## 规划文件（尚未实现）
-
-- `sanitize.py`：TeX 文本层预清洗。
-- `compile.py`：两遍 XeLaTeX、超时与日志采集。
-- `verify.py`：PDF / 页数 / 日志致命行验收。
-- `docx.py`：可选 Word 导出（不参与硬判据）。
+测试：`python -m unittest tests.test_export -v`。

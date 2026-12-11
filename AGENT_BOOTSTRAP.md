@@ -8,16 +8,17 @@
 3. **不联网抓取**：本仓库只处理使用者放入 `inbox/` 的本地素材；
 4. **失败即停**：探测失败要明确报出缺什么、装到哪里，不得静默降级。
 
-> 当前状态：`src/common`（含 `doctor` 一键体检）、`src/preprocess`、`src/context`、
-> `src/agent`、`src/tasks` 与 `src/synthesize` 已实现并通过单元测试；
-> `session / export / archive` 仍是契约骨架。配置完成后的**标准验收步骤**是：
+> 当前状态：**v0.1 全链路已实现**——`common`（含 `doctor`）、`preprocess`、
+> `context`、`agent`、`tasks`、`synthesize`、`export`、`archive`、`session`
+> 均可用并通过单元测试。配置完成后的**标准验收步骤**是：
 >
 > ```powershell
-> python -m src.common.doctor
+> python -m src.common.doctor --strict
 > ```
 >
-> 输出 `结论：环境满足当前阶段要求。` 且退出码为 0 即视为接线完成；
-> 其余阶段命令以对应模块 README 为准。
+> 退出码为 0（`报告 ok=true`）即视为接线完成；不带 `--strict` 时只输出诊断，
+> 缺失工具不会让进程以非零退出。随后可用
+> `python -m src.session run inbox/<session_id>` 跑首个会话。
 
 ---
 
@@ -25,7 +26,7 @@
 
 | # | 能力 | 用途 | 缺失后果 |
 | --- | --- | --- | --- |
-| 0 | `python -m src.common.doctor` | 一键体检并给出修复提示 | 发布/接线前必须跑通 |
+| 0 | `python -m src.common.doctor --strict` | 一键体检并给出修复提示 | 发布/接线前必须跑通 |
 | 1 | 真实 Python ≥ 3.10 | 工具与流水线运行时 | 全部阻断 |
 | 2 | FFmpeg / ffprobe | 音轨提取、分段、抽帧 | 阶段 2 阻断 |
 | 3 | whisper.cpp（`whisper-cli` + 模型） | 本地 ASR | 阶段 2 阻断 |
@@ -185,7 +186,7 @@ xelatex -version | Select-Object -First 1
   用最小文档做冒烟，确认字体与中文正常。
 - 阶段 4 期望一个**固定编译入口**：优先使用部署者提供的脚本
   （如 `tools/export_notes.ps1`，后续实现），默认行为为「两遍 XeLaTeX +
-  PDF 输出到 `output/<id>/PDF/` + 同名日志」。
+  PDF 输出到 `output/<prefix>/<id>/PDF/` + 同名日志」。
 - 写入 `LOCAL_STUDY_XELATEX`；不得静默切换发行版（TeX Live / MiKTeX 混用会污染日志）。
 
 ---
@@ -323,13 +324,13 @@ LOCAL_STUDY_API_KEY=<密钥，只放 .env，绝不入仓库>
 1. **标准验收：一键体检**
 
    ```powershell
-   & $env:LOCAL_STUDY_PYTHON -m src.common.doctor
+   & $env:LOCAL_STUDY_PYTHON -m src.common.doctor --strict
    ```
 
-   必须输出 `结论：环境满足当前阶段要求。` 且退出码为 0。
-   该命令一次性检查：真实 Python、FFmpeg/ffprobe、whisper-cli 与模型、
-   RapidOCR、Poppler、XeLaTeX、常用中文字体、主/备 CLI 与 API 兜底；
-   缺失项会给出明确修复提示。需要机器可读报告时加 `--json`。
+   必须退出码为 0（`报告 ok=true`）。该命令一次性检查：真实 Python、
+   FFmpeg/ffprobe、whisper-cli 与模型、RapidOCR、Poppler、XeLaTeX、
+   常用中文字体、主/备 CLI 与 API 兜底；缺失项会给出明确修复提示。
+   需要机器可读报告时加 `--json`（CI 会在纯净环境用非严格模式校验 JSON 结构）。
 
 2. **隐私门禁**
 
@@ -370,13 +371,20 @@ LOCAL_STUDY_API_KEY=<密钥，只放 .env，绝不入仓库>
 
    合成音没有语音内容，真实 ASR 可能返回空结果并如实报错；这是预期行为。
 
-6. **首个真实会话**（阶段 0 / 4 / 5 就位后）：
+6. **首个真实会话**（v0.1 已可用）：
 
    - 在 `inbox/` 建一个测试会话，放入**使用者有权处理**的短素材；
-   - 依次运行阶段 2 → 2.5 → 3，确认 `work/<id>/` 产物结构与
-     [docs/inbox-contract.md](docs/inbox-contract.md) 一致；
-   - 再运行阶段 4 → 5，核对 PDF、日志、归档与清单；
-   - 全程检查日志中无凭据、无其他会话内容。
+   - 运行全链路：
+
+     ```powershell
+     & $env:LOCAL_STUDY_PYTHON -m src.session run inbox\<session_id>
+     ```
+
+   - 检查 `output/<prefix>/<session_id>/session_manifest.json`、
+     `tasks.json`、`PDF/*.pdf` 与 `inbox/<session_id>/_archive/`；
+     编译失败时确认 `.tex` 与文本产物仍完整保留；
+   - 批量演练：`python -m src.session batch --max-sessions 1`，
+     验证 `state/session_state.json` 与幂等跳过。
 
 7. **清理**：测试产物可整目录删除；`inbox/<id>/_archive/` 中的测试素材由使用者决定去留。
 

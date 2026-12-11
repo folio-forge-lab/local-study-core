@@ -1,87 +1,137 @@
-# archive · 阶段 5：验收归档与已处理清单
+# archive · 阶段 5：归档与下游工作台契约（已实现）
 
-负责会话的**收口**：确认成品有效、学习资产齐全后，把原始素材移动到会话内的
-`_archive/`，并向全局清单登记。任何一步不满足都保持原状并如实报告阻断原因。
+把一讲的产物统一落到 `output/<prefix>/<session_id>/`，生成稳定的
+`session_manifest.json`，供后续独立的复习 / 刷题工作台仓库增量消费。
 
-## 输入
+```powershell
+python -m src.archive run inbox/<session_id> --work-root work --output-root output --json
+python -m src.archive run inbox/<session_id> --no-quarantine   # 不移动源素材
+```
 
-| 来源 | 说明 |
+## 归档目录
+
+```text
+output/<prefix>/<session_id>/
+├─ <stem>.md                     笔记 Markdown
+├─ <stem>.tex                    XeLaTeX 源码
+├─ <stem>.log                    编译日志（保留）
+├─ assets/                       笔记引用图片
+├─ PDF/<stem>.pdf                编译成功时的成品
+├─ tasks.json / tasks.md         课后任务 sidecar
+├─ extraction_report.json        阶段 2 报告
+├─ export_report.json            阶段 4 报告
+├─ context_bundle.md             阶段 2.5 上下文包
+└─ session_manifest.json         下游消费的唯一入口
+```
+
+## `session_manifest.json`（schema_version 1.0）
+
+```json
+{
+  "schema_version": "1.0",
+  "pipeline": "local_study_core",
+  "pipeline_version": "0.1",
+  "generated_at": "2026-03-02T21:30:00+08:00",
+  "session": {
+    "session_id": "2026-03-02_la-05",
+    "title": "线性变换与矩阵表示",
+    "lecture_date": "2026-03-02",
+    "section": "3-4",
+    "domain": "math",
+    "notes_prefix": "LA",
+    "media_kind": "video"
+  },
+  "source": {
+    "name": "lecture.mp4",
+    "sha256": "<64 hex>",
+    "size_bytes": 123456789,
+    "quarantined": true,
+    "archive_path": "inbox/<session_id>/_archive/lecture.mp4"
+  },
+  "artifacts": {
+    "notes_markdown": { "path": "<stem>.md", "sha256": "<64 hex>", "size_bytes": 1234 },
+    "notes_tex":      { "path": "<stem>.tex", "sha256": "<64 hex>", "size_bytes": 5678 },
+    "notes_pdf":      { "path": "PDF/<stem>.pdf", "sha256": "<64 hex>", "size_bytes": 9012 },
+    "tasks_json":     { "path": "tasks.json", "sha256": "<64 hex>", "size_bytes": 456 },
+    "tasks_markdown": { "path": "tasks.md", "sha256": "<64 hex>", "size_bytes": 123 },
+    "extraction_report": { "path": "extraction_report.json", "sha256": "<64 hex>", "size_bytes": 2345 },
+    "export_report":  { "path": "export_report.json", "sha256": "<64 hex>", "size_bytes": 345 },
+    "context_bundle": { "path": "context_bundle.md", "sha256": "<64 hex>", "size_bytes": 6789 }
+  },
+  "compile": {
+    "status": "ok",
+    "pdf_present": true,
+    "pdf_bytes": 9012,
+    "rounds": 2,
+    "log_fatal": false,
+    "warnings": ["Overfull \\hbox ..."]
+  },
+  "tasks": { "count": 1, "categories": { "homework": 1 }, "with_due_date": 1 },
+  "files": {
+    "<stem>.md": { "sha256": "<64 hex>", "size_bytes": 1234 },
+    "PDF/<stem>.pdf": { "sha256": "<64 hex>", "size_bytes": 9012 },
+    "assets/frame_0001.jpg": { "sha256": "<64 hex>", "size_bytes": 4567 }
+  }
+}
+```
+
+### 字段规范（下游必须按此消费）
+
+| 字段 | 稳定语义 |
 | --- | --- |
-| `inbox/<id>/<media>` | 原始素材（仍然存在且哈希未变） |
-| `output/<id>/PDF/<stem>.pdf` | 阶段 4 成品 |
-| `output/<id>/<stem>.md/.tex/.log` + `assets/` | 笔记源文件与编译旁证 |
-| `work/<id>/` | 转录、关键帧、OCR、上下文包、sidecar |
-| `state/processed.json` | 全局已处理清单（唯一一份） |
+| `schema_version` | 清单结构版本；目前 `1.0` |
+| `pipeline_version` | 本项目版本；v0.1 |
+| `session.*` | 会话元数据，全部来自 `meta.json`，缺失写空串 |
+| `source.sha256` | 原始媒体内容指纹；幂等与去重依据 |
+| `source.archive_path` | 仓库相对路径或 `<session>/_archive/...`；未隔离时为空串 |
+| `artifacts.*` | 关键产物指针；缺失产物为 `null` |
+| `compile.status` | `ok` / `failed` 系列 / `skipped`（未执行导出） |
+| `files` | 归档目录内**全部**文件的相对路径与 SHA-256（不含 manifest 自身） |
+| `tasks.count` | 课后任务条数；`categories` 为类别直方图 |
 
-## 输出
+- 所有路径均为**相对路径**（POSIX 风格），禁止写入本机绝对路径。
+- 增量消费建议：定期读取 `state/processed.json` 中 `status=archived` 的记录，
+  对比 `manifest_sha256` 或 `generated_at` 决定是否重新导入。
+- 清单文件本身不进入 `files`，避免自引用哈希。
 
-1. **移动原素材**：`inbox/<id>/<media>` → `inbox/<id>/_archive/<media>`。
-2. **清单记录**（追加到 `state/processed.json`）：
+## 幂等状态（`state/processed.json`）
 
 ```json
 {
   "schema_version": "1",
   "records": [
     {
-      "session_id": "2026-03-05_la-12",
+      "session_id": "...",
       "status": "archived",
-      "original_name": "lecture12.mp4",
-      "original_sha256": "<64 hex>",
-      "size_bytes": 0,
-      "archive_path": "inbox/2026-03-05_la-12/_archive/lecture12.mp4",
-      "pdf_path": "output/2026-03-05_la-12/PDF/<stem>.pdf",
-      "pdf_bytes": 0,
-      "completed_at": "2026-03-05T23:59:00",
-      "engine": { "asr": "whisper.cpp", "ocr": "rapidocr" },
-      "warnings": []
+      "source_sha256": "<64 hex>",
+      "source_name": "lecture.mp4",
+      "archive_dir": "output/LA/<session_id>",
+      "manifest": "output/LA/<session_id>/session_manifest.json",
+      "manifest_sha256": "<64 hex>",
+      "compile_status": "ok",
+      "archived_at": "2026-03-02T21:30:00+08:00",
+      "pipeline_version": "0.1"
     }
   ]
 }
 ```
 
-3. **归档回执**（stdout JSON）：已移动列表、跳过列表（含原因）、阻断列表（含原因）。
+- 幂等键：`session_id + source_sha256`；清单文件存在才算已归档。
+- 同一会话换素材（哈希变化）会作为新版本重新归档并更新同名记录。
+- 仓库内路径写相对路径；会话/输出在仓库外时写绝对路径（状态文件不入库）。
 
-## 验收前提（全部满足才允许移动）
+## 源素材隔离（可选）
 
-- [ ] 对应 PDF 存在、位于 `output/<id>/PDF/`、字节数 > 0、页数 > 0。
-- [ ] Markdown / TeX / 编译日志齐全。
-- [ ] 关键帧、总览图、`transcript.*`、`slides_ocr.md`、`extraction_report.json`
-      、`context_bundle.md` 完整保留在 `work/<id>/`。
-      纯音频会话按「本无板书帧」通过，不得因 `frame_count = 0` 阻断。
-- [ ] 素材与讲次的对应关系唯一（`session_id` + 媒体文件名 + 哈希），
-      禁止只按修改时间猜测。
-- [ ] 原始素材仍存在，当前 SHA-256 与阶段 0 记录一致。
+- 默认开启（`archive.quarantine_source = true`），移动到
+  `inbox/<session_id>/_archive/`，等同于 `_to_delete` 的会话级隔离；
+- SHA-256 复核；同名同哈希跳过移动，同名不同哈希追加短哈希后缀；
+- 只移动、不删除；隔离失败只记警告，不阻断文本产物归档；
+- 用 `--no-quarantine` 或配置关闭。
 
-## 移动规则
+## 验收前提
 
-1. **只移动、不删除**：本模块永远不允许物理删除任何文件。
-2. **先验收、后移动**：禁止「先移动再补检查」。
-3. **同名冲突**：`_archive/` 已有同名文件时先比 SHA-256：
-   - 相同 → 跳过移动，仍视为已处理（幂等）；
-   - 不同 → 目标文件名追加短哈希后缀（如 `name__a1b2c3d4.mp4`），严禁覆盖。
-4. **跨盘移动**：先复制到目标临时名 → 校验哈希 → 原子改名 → 再删除源文件；
-   任一步失败保持源文件不动。
-5. **清单写入顺序**：移动成功且目标哈希复核一致后才写清单；
-   清单写入使用临时文件 + 原子替换，避免半写。
+- 输出目录中存在唯一的 `.tex` 与至少一个 Markdown；
+- 缺少笔记源文件 → 抛 `ArchiveError`，不写清单、不写状态；
+- PDF 缺失不阻断归档，`compile.status` 如实记录。
 
-## 幂等
-
-- 原路径已不存在，且清单中存在同 `original_sha256` 的 `archived` 记录
-  → 视为已完成，跳过并记 `already_archived`。
-- `_archive/` 中的文件永远不会被阶段 0 重新当作待处理素材。
-
-## 失败与阻断
-
-| 症状 | 处理 |
-| --- | --- |
-| PDF 缺失 / 0 字节 | 阻断，原素材不动 |
-| 学习资产缺失 | 阻断，列出缺失项 |
-| 同名不同哈希且无法追加后缀 | 阻断 |
-| 哈希复核失败 | 阻断，保留复制临时文件供排查 |
-| 清单写入失败 | 阻断（素材可能已移动，报告需给出实际路径） |
-
-## 规划文件（尚未实现）
-
-- `finalize.py`：验收、移动、回执。
-- `manifest.py`：清单 schema、原子读写、幂等查询。
-- `safe_move.py`：跨盘移动与同名冲突处理。
+测试：`python -m unittest tests.test_archive -v`。

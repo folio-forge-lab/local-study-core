@@ -144,7 +144,7 @@ LOCAL_STUDY_API_KEY=
 | 认证 | `Authorization: Bearer <api_key_env 指向的环境变量>`；密钥不落盘、不写日志 |
 | 请求 | `model` + 系统消息 + 用户消息（渲染后的完整提示词）；不带媒体文件 |
 | 响应 | `choices[0].message.content` 必须是 JSON 对象：`{"markdown": "...", "tex": "..."}` |
-| 落盘 | 由本地运行器写 `output/<id>/<stem>.md` 与 `.tex`，随后走正常编译与验收 |
+| 落盘 | 由本地运行器写 `output/<prefix>/<id>/<stem>.md` 与 `.tex`，随后走正常编译与验收 |
 | 超时 | `agents.api.timeout_sec`；超时按 `api_timeout` 处理 |
 
 限制与风险：
