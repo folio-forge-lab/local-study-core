@@ -79,6 +79,40 @@ inbox/<session_id>/
 
 未知字段一律保留并透传，不做报错；但不得写入任何个人身份信息。
 
+### 4.1 预处理参数覆盖（`meta.preprocess`）
+
+阶段 2 的参数默认来自 `config/config.local.json` 的 `preprocess` 段与环境变量；
+单个会话可在 `meta.json` 中用同名字段覆盖（仅白名单字段生效，其余忽略）：
+
+```json
+{
+  "preprocess": {
+    "whisper_language": "zh",
+    "whisper_gpu": "0",
+    "whisper_vad": false,
+    "transcribe_workers": 2,
+    "frame_interval": 60,
+    "glossary": "本讲专有名词表（≤ 220 字符）"
+  }
+}
+```
+
+常用字段：`whisper_language`、`whisper_gpu`、`whisper_vad`、
+`transcribe_workers`、`transcribe_chunk_seconds`、`frame_interval`、
+`scene_threshold`、`ocr_crop`、`ocr_min_confidence`、`dedupe_hamming`、
+`dedupe_pixel_delta`、`glossary`、`initial_prompt`。完整列表见
+[src/preprocess/README.md](../src/preprocess/README.md)。
+
+运行示例：
+
+```powershell
+python -m src.preprocess extract inbox/<session_id> --work-root work --json
+python -m src.preprocess extract inbox/<session_id> --audio-only --force
+```
+
+`--audio-only` 会强制视频素材也走纯音频链路（`frame_count = 0`）；
+`--work-root` 覆盖默认的 `work/`；`--force` 忽略提取报告缓存。
+
 ## 5. 生命周期
 
 ```text

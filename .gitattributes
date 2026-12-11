@@ -1,0 +1,22 @@
+# 文本统一 LF；二进制文件不做换行转换
+* text=auto eol=lf
+
+*.wav binary
+*.mp3 binary
+*.m4a binary
+*.aac binary
+*.flac binary
+*.ogg binary
+*.opus binary
+*.mp4 binary
+*.mkv binary
+*.mov binary
+*.avi binary
+*.webm binary
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.webp binary
+*.bmp binary
+*.gif binary
+*.pdf binary

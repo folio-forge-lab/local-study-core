@@ -1,6 +1,7 @@
-﻿# local-study-core
+# local-study-core
 
-把课堂录像 / 录音与配套讲义，在**完全离线**的本地环境中加工成结构化课程笔记（Markdown + PDF）。
+把课堂录像 / 录音与配套讲义，在本地加工成结构化课程笔记（Markdown + PDF）。
+媒体处理全程离线；仅当使用者显式启用 OpenAI 兼容兜底时，提示词文本才会发送到其自配端点。
 
 > **合规声明**
 > 本仓库仅包含本地离线媒体处理与笔记合成工具，不包含任何网络抓取或平台认证代码，
@@ -13,13 +14,16 @@
 | `inbox/` 会话扫描、分类、去重与预算调度 | 教学平台 / 邮箱 / 群聊的任何抓取或轮询 |
 | FFmpeg 音轨提取、分段 ASR、关键帧抽取与去重、本地 OCR | 登录、扫码、Cookie 或会话续期的任何代码 |
 | 本地上下文包：ASR 时间轴 + 板书 OCR + 教材 PDF 切片 | 微信 / IM / 邮件等通知推送与窗口自动化 |
-| 通过**本机已登录**的 CLI Agent 单回合合成笔记 | 素材下载器、云端转写 API、任何联网调用 |
+| 通过**本机 CLI Agent**（任意命令行工具）单回合合成笔记 | 素材下载器、云端转写 API、平台登录与凭据管理 |
+| 可选：使用者自配的 OpenAI 兼容接口兜底（默认关闭） | 媒体文件上传；API 兜底只发送提示词文本 |
 | XeLaTeX 编译、成品验收、原素材归档与已处理清单 | 日历同步、DDL 管理、账号凭据管理 |
 
 三条设计前提：
 
 1. 素材由使用者自行放入 `inbox/`，原流水线中的「素材获取」阶段被有意移除。
-2. 合成阶段只调用使用者自行安装并完成登录的本地 CLI Agent，本仓库不保存任何令牌。
+2. 合成阶段优先调用使用者自行安装的本地 CLI Agent；本仓库不保存任何令牌。
+   仅当本机没有任何可用 CLI、且使用者显式启用时，才使用自配的 OpenAI 兼容接口，
+   且只发送提示词文本，绝不上传媒体。
 3. 所有中间产物与成品都可由 `inbox/` 原料重建；`work/`、`output/` 随时可删。
 
 ## 2. 处理链路
@@ -52,29 +56,37 @@ inbox/<session_id>/            素材入口（视频或纯音频 + 可选讲义/
 ```text
 local-study-core/
 ├─ README.md                 本文件：定位、边界、链路与隐私门禁
-├─ AGENT_BOOTSTRAP.md        单文件部署蓝图（面向本机 AI Agent 的探测与接线指南）
+├─ AGENT_BOOTSTRAP.md        单文件部署蓝图（探测、接线与自检）
+├─ .gitattributes            文本统一 LF；媒体标记为 binary
 ├─ .gitignore                输入 / 产物 / 凭据防火墙
+├─ .env.example              本机环境变量模板（复制为 .env，后者被忽略）
+├─ config/
+│  └─ config.example.json    本机配置模板（复制为 config.local.json，后者被忽略）
 ├─ inbox/                    素材入口（除 .gitkeep 外全部忽略）
-├─ src/                      模块骨架与输入输出契约（本轮仅文档，不含业务代码）
-│  ├─ session/               阶段 0：扫描、队列、预算、单实例锁
-│  ├─ preprocess/            阶段 2：音轨 / ASR / 关键帧 / OCR
-│  ├─ context/               阶段 2.5：本地上下文包与教材切片
-│  ├─ synthesize/            阶段 3：提示词装配与笔记产物命名
-│  ├─ export/                阶段 4：TeX 清洗、编译与验收
-│  ├─ archive/               阶段 5：归档与已处理清单
-│  ├─ agent/                 无头 CLI Agent 探测与主备调度
-│  ├─ tasks/                 逐字稿课后任务抽取（sidecar）
-│  └─ common/                工具链探测、哈希、锁、日志等公共能力
+├─ src/
+│  ├─ common/                ✅ 已实现：配置 / 工具链探测 / 哈希 / 原子写 / 锁 / 日志
+│  ├─ preprocess/            ✅ 已实现：音轨 / ASR / 关键帧去重 / OCR / 报告
+│  ├─ session/               阶段 0：扫描、队列、预算、单实例锁（契约）
+│  ├─ context/               阶段 2.5：本地上下文包与教材切片（契约）
+│  ├─ synthesize/            阶段 3：提示词装配与产物命名（契约）
+│  ├─ export/                阶段 4：TeX 清洗、编译与验收（契约）
+│  ├─ archive/               阶段 5：归档与已处理清单（契约）
+│  ├─ agent/                 CLI Agent 主备调度 + API 兜底（契约）
+│  ├─ tasks/                 逐字稿课后任务抽取（契约）
+│  └─ README.md              模块契约总览与数据流
 ├─ prompts/                  提示词模板（会话请求 / 笔记底座 / 学科插件）
 │  ├─ session_brief.md       单会话精编请求模板
 │  ├─ note_template.md       通用笔记底座占位
 │  └─ domains/               学科插件占位（math / physics / cs / humanities）
 ├─ docs/
 │  └─ inbox-contract.md      inbox/<session_id>/ 标准契约全文
+├─ examples/
+│  └─ demo_session/          合成演示会话（1 秒合成音频 + meta.json）
+├─ tests/                    common / preprocess 单元测试
 ├─ tools/
 │  ├─ check_privacy.py       公开仓库隐私门禁（默认读取外部私有规则）
 │  └─ privacy_patterns.example.txt  规则文件格式样例（无真实值）
-└─ work/ output/ state/      运行期目录，由运行器创建，全部 gitignore
+└─ work/ output/ state/      运行期目录，由运行器创建，全部忽略
 ```
 
 ## 4. inbox 契约（摘要）
@@ -108,15 +120,40 @@ inbox/2026-03-06_seminar/
 
 完整字段、校验规则与归档行为见 [docs/inbox-contract.md](docs/inbox-contract.md)。
 
-## 5. 部署
+## 5. 快速开始
 
-本仓库当前处于**骨架阶段**：模块契约、提示词骨架与隐私门禁已就位，尚无可执行管线。
+当前进度：`src/common` 与 `src/preprocess` 已实现并通过 25 项单元测试；
+阶段 0 / 2.5 / 3 / 4 / 5 仍是契约骨架。
+
+```powershell
+# 1) 工具链探测（跳过 WindowsApps 占位符，列出 FFmpeg / whisper / OCR / Poppler / XeLaTeX）
+python -m src.common.toolchain --json
+python -m src.preprocess doctor --json
+
+# 2) 单元测试（mock 转写，不需要本机模型）
+python -m unittest discover -s tests -v
+
+# 3) 合成演示会话（1 秒合成音频；真实 ASR 可能返回空并按契约失败，属预期）
+python -m src.preprocess extract examples/demo_session --work-root work --audio-only
+
+# 4) 真实会话（先按下方部署完成接线）
+python -m src.preprocess extract inbox/<session_id> --work-root work --json
+```
+
+配置优先级：内置默认值 < `config/config.local.json` < `.env` / 环境变量。
+两个本机文件均已被 `.gitignore` 忽略；模板见
+[config/config.example.json](config/config.example.json) 与 [.env.example](.env.example)。
+所有外部工具路径、Agent 命令与预处理参数都可在这两处覆盖，代码中不写死任何盘符。
+若 PATH 上的 `python` 命中应用商店占位符，请改用真实解释器绝对路径
+（见部署蓝图第 1 节）。
+
 部署者（或本机 AI Agent）请按 [AGENT_BOOTSTRAP.md](AGENT_BOOTSTRAP.md) 完成：
 
 1. 探测本机真实 Python（跳过 `WindowsApps` 商店占位符）、FFmpeg、转写引擎、Poppler、XeLaTeX；
-2. 探测本机已安装并登录的 CLI Agent（主用 + 备用）；
-3. 以环境变量 / 本机私有配置完成接线，不向仓库写入任何凭据；
-4. 跑通隐私门禁后，再开始搬运/实现各阶段业务代码。
+2. 配置主 / 备 CLI Agent（qoder / codex / claude / gemini 或任意本地命令行工具）；
+3. 若本机没有任何可用 CLI，可显式启用 OpenAI 兼容接口兜底（默认关闭）；
+4. 以 `.env` / 本机私有配置接线，不向仓库写入任何凭据；
+5. 跑通隐私门禁与单元测试后，再继续实现后续阶段。
 
 ## 6. 隐私门禁
 
@@ -133,6 +170,8 @@ python tools/check_privacy.py --list   # 只看会检查哪些类别（值一律
 - 提交或发布前必须确认**零命中**；命中时报告只显示打码后的片段与行号，不回显原文。
 - `.gitignore` 已屏蔽 `inbox/*`、`work/`、`output/`、`state/`、全部音视频 / PDF / 图片 / Office 产物、
   `.env`、令牌与私有规则文件，确保门禁扫描不到也不泄露任何素材。
+- `.env.example` 与 `config/config.example.json` 只含占位符，允许入库；
+  真实的 `.env` / `config.local.json` 永远不入库。
 
 ## 7. 免责声明
 

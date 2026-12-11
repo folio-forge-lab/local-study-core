@@ -4,6 +4,17 @@
 提取报告。本模块不调用任何网络服务，ASR 使用本地 whisper.cpp，OCR 使用本地
 rapidocr（onnxruntime）。
 
+> **实现状态：已实现并通过单元测试。** 入口：
+>
+> ```powershell
+> python -m src.preprocess extract inbox/<session_id> --work-root work --json
+> python -m src.preprocess extract inbox/<session_id> --audio-only --force
+> python -m src.preprocess doctor --json
+> ```
+>
+> 所有路径与参数来自 `config/config.local.json`、`.env` 或会话 `meta.json`，
+> 代码中不写死任何盘符、课程名或机构标识。视频 / 纯音频双模式共用同一条链路。
+
 ## 输入
 
 | 项 | 说明 |
@@ -11,7 +22,7 @@ rapidocr（onnxruntime）。
 | 媒体文件 | 视频或纯音频；视频必须含音轨 |
 | `whisper_model` | 本地 ggml/gguf 模型路径（必填） |
 | `whisper_language` | 默认 `zh`；简体提示词，Windows 下对识别文本做简体规范化 |
-| VAD | 默认开启 Silero VAD，只解码语音并映射回原时间轴 |
+| VAD | 默认开启 Silero VAD；模型未配置时自动关闭并写入警告 |
 | `transcribe_chunk_seconds` | 默认 1200 秒；16 kHz 单声道 PCM 分段 |
 | `transcribe_workers` | 默认 4；GPU 模式强制 1 |
 | `frame_interval` | 周期兜底抽帧，默认 90 秒 |
@@ -20,7 +31,19 @@ rapidocr（onnxruntime）。
 | `ocr_min_confidence` | 默认 0.25 |
 | `dedupe_hamming` | 周期帧 dHash 汉明距离阈值，默认 1 |
 | `dedupe_pixel_delta` | 周期帧平均像素差阈值，默认 0.35 |
-| `force` | 忽略缓存强制重算 |
+| `force` | 忽略提取报告缓存强制重算（分段级 SRT 指纹缓存仍生效） |
+
+参数覆盖优先级：内置默认值 < `config.local.json` 的 `preprocess` 段 <
+会话 `meta.json` 的 `preprocess` 段（仅白名单字段）< CLI 开关（`--audio-only` /
+`--work-root` / `--force` / `--keep-work`）。未知 meta 字段被忽略。
+
+支持的元数据覆盖字段（`meta.preprocess`）：
+`whisper_language`、`whisper_gpu`、`whisper_device`、`whisper_vad`、
+`whisper_vad_threshold`、`whisper_vad_min_speech_sec`、
+`whisper_vad_min_silence_sec`、`whisper_no_speech_threshold`、
+`transcribe_workers`、`transcribe_chunk_seconds`、`transcribe_timeout_sec`、
+`frame_interval`、`scene_threshold`、`ocr_crop`、`ocr_min_confidence`、
+`dedupe_hamming`、`dedupe_pixel_delta`、`glossary`、`initial_prompt`。
 
 ## 输出（`work/<session_id>/`）
 
@@ -151,10 +174,24 @@ rapidocr（onnxruntime）。
 | 缺 rapidocr 依赖 | 失败，提示安装本地 OCR 依赖 |
 | 去重后帧为空 | 失败 |
 
-## 规划文件（尚未实现）
+## 实现文件
 
-- `extract.py`：阶段入口、参数校验、缓存判定、报告落盘。
-- `transcribe.py`：音轨分段、whisper-cli 调用、GPU 租约、结果合并。
-- `frames.py`：候选抽帧、dHash / 像素签名、去重。
-- `ocr.py`：裁切、本地 OCR、汇总文档。
-- `report.py`：`extraction_report.json` schema 与写入。
+| 文件 | 职责 |
+| --- | --- |
+| `extract.py` | 会话发现、媒体校验、双模式编排、缓存、报告落盘 |
+| `transcribe.py` | whisper-cli 调用、VAD、GPU 租约、指纹缓存、时间轴合并、转录稿写出 |
+| `frames.py` | 候选抽帧、dHash + 像素差去重、总览图 |
+| `ocr.py` | RapidOCR 识别与 `slides_ocr.md` 汇总 |
+| `report.py` | `extraction_report.json` 写入与缓存校验 |
+| `params.py` | 配置 / meta 参数合并与校验、纯音频 / 视频后缀表 |
+| `media.py` | FFmpeg / ffprobe 定位、命令执行、WAV 时长 |
+| `cli.py` | `extract` / `doctor` 子命令 |
+
+测试：
+
+```powershell
+python -m unittest tests.test_preprocess -v
+```
+
+覆盖：参数校验、SRT 往返、分段偏移合并、帧去重、纯音频编排与缓存命中、
+多媒体 / 非法会话名拒绝。

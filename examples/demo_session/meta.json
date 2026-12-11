@@ -1,0 +1,15 @@
+{
+  "schema_version": "1",
+  "session_id": "demo_session",
+  "title": "合成演示会话",
+  "lecture_date": "2026-01-01",
+  "section": "",
+  "domain": "general",
+  "notes_prefix": "DEMO",
+  "audio_only": true,
+  "language": "zh",
+  "preprocess": {
+    "whisper_language": "zh",
+    "whisper_vad": false
+  }
+}

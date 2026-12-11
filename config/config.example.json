@@ -1,0 +1,60 @@
+{
+  "paths": {
+    "ffmpeg": "",
+    "ffprobe": "",
+    "whisper_cli": "",
+    "whisper_model": "",
+    "whisper_vad_model": "",
+    "poppler_bin": "",
+    "xelatex": ""
+  },
+  "preprocess": {
+    "work_root": "work",
+    "keep_work": false,
+    "whisper_language": "zh",
+    "whisper_gpu": "auto",
+    "whisper_device": -1,
+    "whisper_vad": true,
+    "whisper_vad_threshold": 0.5,
+    "whisper_vad_min_speech_sec": 0.25,
+    "whisper_vad_min_silence_sec": 0.5,
+    "whisper_no_speech_threshold": 0.6,
+    "transcribe_workers": 4,
+    "transcribe_chunk_seconds": 1200,
+    "transcribe_timeout_sec": 7200,
+    "frame_interval": 90.0,
+    "scene_threshold": 0.2,
+    "ocr_crop": "0,0,1,1",
+    "ocr_min_confidence": 0.25,
+    "dedupe_hamming": 1,
+    "dedupe_pixel_delta": 0.35,
+    "glossary": "",
+    "initial_prompt": "",
+    "gpu_lease": "state/whisper_gpu.lease"
+  },
+  "agents": {
+    "primary": {
+      "name": "qoder",
+      "executable": "",
+      "args": [
+        "-p", "-w", "{repo}", "--output-format", "text",
+        "--permission-mode", "auto", "--no-session-persistence"
+      ]
+    },
+    "backup": {
+      "name": "codex",
+      "executable": "",
+      "args": [
+        "-a", "never", "exec", "--sandbox", "workspace-write",
+        "--ephemeral", "--color", "never", "-"
+      ]
+    },
+    "api": {
+      "enabled": false,
+      "base_url": "",
+      "model": "",
+      "api_key_env": "LOCAL_STUDY_API_KEY",
+      "timeout_sec": 3600
+    }
+  }
+}

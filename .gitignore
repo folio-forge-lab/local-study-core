@@ -31,6 +31,7 @@ _probe/
 *.m4a
 *.aac
 *.wav
+!examples/demo_session/*.wav
 *.flac
 *.ogg
 *.opus
@@ -64,6 +65,7 @@ _probe/
 # ---- 4. 凭据与本机私有配置 ----
 .env
 .env.*
+!.env.example
 *.local.json
 *.pem
 *.key

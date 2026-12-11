@@ -8,9 +8,9 @@
 3. **不联网抓取**：本仓库只处理使用者放入 `inbox/` 的本地素材；
 4. **失败即停**：探测失败要明确报出缺什么、装到哪里，不得静默降级。
 
-> 当前仓库处于骨架阶段：模块契约已就位，尚无完整可执行管线。
-> 本指南先覆盖「环境探测 + 隐私门禁 + 目录自检」；业务代码搬运后，
-> 各阶段运行命令以对应模块 README 为准。
+> 当前状态：`src/common` 与 `src/preprocess` 已实现并通过单元测试；
+> 其余阶段仍是契约骨架。本指南覆盖环境探测、隐私门禁、目录自检与预处理冒烟；
+> 业务代码继续搬运后，各阶段运行命令以对应模块 README 为准。
 
 ---
 
@@ -24,7 +24,7 @@
 | 4 | rapidocr（Python 包） | 板书 OCR | 视频会话阻断；纯音频不受影响 |
 | 5 | Poppler（`pdftotext` / `pdftoppm`） | 教材 / 讲义按页切片 | 阶段 2.5 降级 |
 | 6 | XeLaTeX + 编译入口 | PDF 成品 | 阶段 4 阻断 |
-| 7 | 本机 CLI Agent（主用 + 备用） | 笔记合成 | 阶段 3 阻断 |
+| 7 | 本机 CLI Agent（任意命令行工具，主用 + 备用） | 笔记合成 | 阶段 3 阻断（可用 API 兜底） |
 | 8 | 隐私规则文件 | 公开仓库门禁 | 发布前门禁失败 |
 
 建议把每次探测结果汇总成能力报告（实现 `src/common` 后自动写入
@@ -182,42 +182,66 @@ xelatex -version | Select-Object -First 1
 
 ---
 
-## 7. 本机 CLI Agent（主用 + 备用）
+## 7. 本机 CLI Agent（任意命令行工具 + API 兜底）
 
-### 7.1 探测
+主用 / 备用只是两个**可自由配置的槽位**，不绑定厂商：`qoder`、`codex`、
+`claude`、`gemini` 或任何「非交互、按退出码表达成败、能读提示词」的本地命令均可。
+配置既可用 `config/config.local.json`，也可用 `.env` 注入；
+完整契约见 [src/agent/README.md](src/agent/README.md)。
+
+### 7.1 探测可执行文件
 
 ```powershell
-# 主用候选
-Get-Command qodercli, qoder -ErrorAction SilentlyContinue | Select-Object Name, Source
-# 备用候选
-Get-Command codex.exe -ErrorAction SilentlyContinue | Select-Object Source
+Get-Command qodercli, qoder, codex.exe, claude, gemini -ErrorAction SilentlyContinue |
+  Select-Object Name, Source
+# codex 若来自应用商店包装：
 Get-AppxPackage -Name 'OpenAI.Codex' -ErrorAction SilentlyContinue |
   ForEach-Object { Join-Path $_.InstallLocation 'app\resources\codex.exe' } |
   Where-Object { Test-Path -LiteralPath $_ }
 ```
 
-### 7.2 登录状态（只读探测，不读凭据内容）
+### 7.2 配置主 / 备命令
 
-- `qoder` 系：运行 CLI 的只读状态子命令（以本机 help 为准，如 `login status` /
-  `status`），只看「已登录 / 未登录」结论。
-- `codex`：`<codex.exe> login status`；退出码 0 视为就绪。
+`config/config.local.json`（本机私有，已被 `.gitignore` 忽略）：
+
+```json
+{
+  "agents": {
+    "primary": { "name": "qoder", "executable": "<可执行文件或命令名>",
+                 "args": ["-p", "-w", "{repo}", "--output-format", "text",
+                          "--permission-mode", "auto", "--no-session-persistence"] },
+    "backup":  { "name": "codex", "executable": "<可执行文件或命令名>",
+                 "args": ["-a", "never", "exec", "--sandbox", "workspace-write",
+                          "--ephemeral", "--color", "never", "-"] }
+  }
+}
+```
+
+`.env` 等价写法（`args` 必须是 JSON 数组）：
+
+```text
+LOCAL_STUDY_AGENT_PRIMARY=<可执行文件>
+LOCAL_STUDY_AGENT_PRIMARY_NAME=<名称>
+LOCAL_STUDY_AGENT_PRIMARY_ARGS=["-p","-w","{repo}","--output-format","text"]
+LOCAL_STUDY_AGENT_BACKUP=<可执行文件>
+LOCAL_STUDY_AGENT_BACKUP_NAME=<名称>
+LOCAL_STUDY_AGENT_BACKUP_ARGS=["-a","never","exec","--color","never","-"]
+```
+
+参数占位符：
+
+- `{repo}`：仓库根目录绝对路径；
+- `{prompt_file}`：提示词临时文件路径。
+
+不写 `{prompt_file}` 时，提示词经 **stdin** 传入；写了则先落盘再调用。
+`claude` / `gemini` 的参数形态以本机 `--help` 为准，必要时改用 `{prompt_file}`。
+
+### 7.3 登录状态（只读探测，不读凭据内容）
+
+- 运行各 CLI 的只读状态子命令（如 `login status` / `status`，以本机 help 为准），
+  只看「已登录 / 未登录」结论。
 - 未登录：请使用者在该 CLI 的终端里交互完成登录；**不要**代替用户输入账号、
   不要把令牌写进 `.env`、配置文件或仓库。
-
-### 7.3 无头调用契约
-
-| kind | 参数骨架 | 说明 |
-| --- | --- | --- |
-| `qoder` | `-p -w <repo> --output-format text --permission-mode auto --no-session-persistence` | 提示词走 stdin；不持久化会话 |
-| `codex` | `-a never exec --sandbox workspace-write --ephemeral --color never -` | 提示词走 stdin；工作区写入沙箱 |
-| `generic` | 部署者模板 | 必须：stdin 读提示词、退出码表达成败、无交互 |
-
-共同要求：
-
-- 工作目录 = 仓库根目录；
-- stdout / stderr 重定向到文件，避免管道悬挂；
-- 超时用进程树终止（Windows `taskkill /T /F`）；
-- 主备切换策略见 [src/agent/README.md](src/agent/README.md)。
 
 ### 7.4 就绪判定与主备
 
@@ -225,9 +249,31 @@ Get-AppxPackage -Name 'OpenAI.Codex' -ErrorAction SilentlyContinue |
 | --- | --- |
 | 主用就绪 | 正常执行 |
 | 主用未就绪、备用就绪 | 直接走备用，并在日志写明原因 |
-| 都未就绪 | 阶段 3 阻断，提示人工完成登录或安装 |
+| 主备都未就绪、API 兜底已启用 | 进入 API 兜底（7.5） |
+| 主备都未就绪、API 未启用 | 阶段 3 阻断，提示人工完成登录或安装 |
 | 主用额度耗尽 | 整轮熔断主用，后续会话走备用 |
 | 超时 / 启动失败 | 仅当前会话可换备用；清理失败则阻断 |
+
+### 7.5 OpenAI 兼容 API 兜底（可选、默认关闭）
+
+仅当**本机没有任何可用 CLI Agent**、且使用者显式开启时使用：
+
+```text
+LOCAL_STUDY_API_ENABLED=1
+LOCAL_STUDY_API_BASE_URL=https://<你的端点>/v1
+LOCAL_STUDY_API_MODEL=<模型名>
+LOCAL_STUDY_API_KEY=<密钥，只放 .env，绝不入仓库>
+```
+
+- 端点按 OpenAI 兼容的 `/chat/completions` 调用；
+- 请求只包含渲染后的提示词文本（含转录与 OCR），**绝不上传媒体文件**；
+- 响应必须是 JSON：`{"markdown": "...", "tex": "..."}`，由本地运行器落盘；
+- 密钥只从 `api_key_env` 指定的环境变量读取，日志中一律脱敏；
+- 首版为单次生成、无多轮工具调用；超长讲义可能被截断，必须标记 `degraded`；
+- 启用意味着提示词文本会离开本机，使用者须自行确认端点与数据合规性。
+
+失败分类与预算约束见 [src/agent/README.md](src/agent/README.md)；
+任何情况下都不得把 API 兜底当作普通失败后的静默切换。
 
 ---
 
@@ -244,11 +290,21 @@ Get-AppxPackage -Name 'OpenAI.Codex' -ErrorAction SilentlyContinue |
 | `LOCAL_STUDY_WHISPER_GPU` | 否 | `auto`（默认）/ `0` / `1` |
 | `LOCAL_STUDY_POPPLER_BIN` | 否 | Poppler `bin/` 目录 |
 | `LOCAL_STUDY_XELATEX` | 是 | XeLaTeX 或编译入口 |
-| `LOCAL_STUDY_AGENT_PRIMARY` | 是 | 主用 CLI 可执行文件 |
+| `LOCAL_STUDY_AGENT_PRIMARY` | 是* | 主用 CLI 可执行文件（*或配置 API 兜底） |
+| `LOCAL_STUDY_AGENT_PRIMARY_NAME` | 否 | 主用槽位名称（仅日志） |
+| `LOCAL_STUDY_AGENT_PRIMARY_ARGS` | 否 | 主用参数，JSON 数组，支持 `{repo}` / `{prompt_file}` |
 | `LOCAL_STUDY_AGENT_BACKUP` | 否 | 备用 CLI 可执行文件 |
+| `LOCAL_STUDY_AGENT_BACKUP_NAME` | 否 | 备用槽位名称 |
+| `LOCAL_STUDY_AGENT_BACKUP_ARGS` | 否 | 备用参数，JSON 数组 |
+| `LOCAL_STUDY_API_ENABLED` | 否 | `1` 时允许 API 兜底（默认关闭） |
+| `LOCAL_STUDY_API_BASE_URL` | 否 | OpenAI 兼容端点 |
+| `LOCAL_STUDY_API_MODEL` | 否 | 模型名 |
+| `LOCAL_STUDY_API_KEY` | 否 | 兜底密钥；只放 `.env`，绝不入库 |
 | `LOCAL_STUDY_PRIVACY_RULES` | 是 | 隐私规则文件（默认 `E:\.secrets\privacy_patterns.txt`） |
 
-建议用「用户级环境变量」或本机启动脚本注入；仓库内不得出现任何本机绝对路径。
+建议用「用户级环境变量」或本机 `.env` 注入；仓库内不得出现任何本机绝对路径。
+`.env` 与 `config/config.local.json` 均已被 `.gitignore` 忽略，模板见
+`.env.example` 与 `config/config.example.json`。
 
 ---
 
@@ -270,9 +326,32 @@ Get-AppxPackage -Name 'OpenAI.Codex' -ErrorAction SilentlyContinue |
 
    确认 `inbox/`、`work/`、`output/`、`state/`、媒体与 PDF 均未出现在待提交列表。
 
-3. **探测矩阵**：把第 1–7 节的探测结果填入能力报告；未就绪项写明原因与下一步。
+3. **探测矩阵**
 
-4. **首个会话演练**（业务代码就位后）：
+   ```powershell
+   & $env:LOCAL_STUDY_PYTHON -m src.common.toolchain --json
+   & $env:LOCAL_STUDY_PYTHON -m src.preprocess doctor --json
+   ```
+
+   未就绪项写明原因与下一步；`--strict` 可在关键能力缺失时返回非零。
+
+4. **单元测试与合成演示（当前可用）**
+
+   ```powershell
+   & $env:LOCAL_STUDY_PYTHON -m unittest discover -s tests -v
+   ```
+
+   `examples/demo_session/` 含 1 秒合成音频与标准 `meta.json`；单元测试会
+   mock 转写结果，验证编排、缓存与报告契约，不依赖本机 whisper 模型。
+   若要跑真实预处理（需要已配置 FFmpeg / whisper.cpp / 模型）：
+
+   ```powershell
+   & $env:LOCAL_STUDY_PYTHON -m src.preprocess extract examples/demo_session --work-root work --audio-only
+   ```
+
+   合成音没有语音内容，真实 ASR 可能返回空结果并如实报错；这是预期行为。
+
+5. **首个真实会话**（阶段 3–5 就位后）：
 
    - 在 `inbox/` 建一个测试会话，放入**使用者有权处理**的短素材；
    - 运行阶段 0 → 2 → 2.5，确认 `work/<id>/` 产物结构与
@@ -280,7 +359,7 @@ Get-AppxPackage -Name 'OpenAI.Codex' -ErrorAction SilentlyContinue |
    - 再运行阶段 3 → 4 → 5，核对 PDF、日志、归档与清单；
    - 全程检查日志中无凭据、无其他会话内容。
 
-5. **清理**：测试产物可整目录删除；`inbox/<id>/_archive/` 中的测试素材由使用者决定去留。
+6. **清理**：测试产物可整目录删除；`inbox/<id>/_archive/` 中的测试素材由使用者决定去留。
 
 ---
 
@@ -298,6 +377,9 @@ Get-AppxPackage -Name 'OpenAI.Codex' -ErrorAction SilentlyContinue |
 | Agent 回一句「稍后继续」就退出 | 回合被提前交回 | 单回合收口约束 + 以产物验收，不以退出码单独判成功 |
 | 隐私门禁误报 | 规则过宽（如裸数字规则） | 用外部规则文件精确维护，按 `--list` 核对类别 |
 | 备份文件混入仓库 | `*.bak` 未忽略 | `.gitignore` 已覆盖；仍建议提交前人工过一遍 `git status` |
+| `.env` 里 Agent 参数不生效 | `ARGS` 必须写成 JSON 数组 | 用双引号包裹整行值，或改用 `config/config.local.json` |
+| `claude` / `gemini` 参数报错 | 各版本 CLI 参数不同 | 以本机 `--help` 为准；无法 stdin 时用 `{prompt_file}` |
+| API 兜底意外产生外发 | 未确认就开启了 `LOCAL_STUDY_API_ENABLED` | 默认关闭；只发送提示词文本，绝不上传媒体 |
 
 ---
 
@@ -306,6 +388,8 @@ Get-AppxPackage -Name 'OpenAI.Codex' -ErrorAction SilentlyContinue |
 1. 不把任何媒体、PDF、截图、转录稿或聊天记录复制进仓库跟踪目录；
 2. 不读取、不打印、不转发 `.env`、令牌、Cookie、浏览器配置等凭据文件；
 3. 不代替使用者完成平台登录，不做扫码 / 验证码自动化；
-4. 不访问网络抓取素材，不调用云端转写或云端模型 API；
-5. 安装软件、修改系统环境变量、注册计划任务前必须征得使用者同意；
-6. 发现疑似泄露（真实姓名、账号、私有路径）时立即停止提交并报告。
+4. 不访问网络抓取素材；除使用者显式启用的 OpenAI 兼容兜底外，不调用任何云端模型 API；
+   兜底只发送提示词文本，绝不上传媒体；
+5. API 密钥只从环境变量读取，不打印、不进日志、不写入配置或仓库；
+6. 安装软件、修改系统环境变量、注册计划任务前必须征得使用者同意；
+7. 发现疑似泄露（真实姓名、账号、私有路径）时立即停止提交并报告。
