@@ -6,8 +6,9 @@ import argparse
 import json
 import sys
 
-from ..common.config import load_config
+from ..common.config import load_config, resolve_path
 from ..common.logging import setup_console
+from ..export.compendium import build_compendium
 from .batch import batch_sessions
 from .pipeline import run_session
 
@@ -28,6 +29,12 @@ def _print_session(report: dict) -> None:
         print(f"  编译：{compile_info.get('status')}（{compile_info.get('pdf_bytes')} 字节）")
     if report.get("manifest_path"):
         print(f"  归档清单：{report['manifest_path']}")
+    compendium = report.get("compendium") or {}
+    if compendium.get("ok"):
+        print(f"  合订本：{compendium.get('prefix')}（{compendium.get('lectures')} 讲，"
+              f"编译 {compendium.get('compile', {}).get('status')}）")
+    elif compendium:
+        print(f"  合订本：失败（{compendium.get('reason')}）")
     for warning in report.get("warnings", []):
         print(f"  警告：{warning}")
 
@@ -48,6 +55,10 @@ def _print_batch(report: dict) -> None:
         print(f"  跳过 {item['session_id']}：{item['reason']}")
     if report["deferred"]:
         print("  留待下轮：" + "、".join(report["deferred"]))
+    for compendium in report.get("compendiums", []):
+        state = "成功" if compendium.get("ok") else "失败"
+        print(f"  合订本 {compendium.get('prefix')}: {state}"
+              + (f"（{compendium.get('reason')}）" if compendium.get("reason") else ""))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -64,6 +75,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--force", action="store_true", help="忽略提取缓存")
     run.add_argument("--audio-only", action="store_true", help="强制纯音频链路")
     run.add_argument("--no-quarantine", action="store_true", help="不移动源素材")
+    run.add_argument("--build-compendium", action="store_true",
+                     help="归档后覆盖更新本前缀合订本")
     run.add_argument("--json", action="store_true", help="输出 JSON")
 
     batch = sub.add_parser("batch", help="扫描 inbox/ 批量运行")
@@ -76,6 +89,8 @@ def main(argv: list[str] | None = None) -> int:
     batch.add_argument("--oldest-first", action="store_true", help="按课节日期从早到晚")
     batch.add_argument("--force", action="store_true", help="忽略缓存与已处理状态")
     batch.add_argument("--no-quarantine", action="store_true", help="不移动源素材")
+    batch.add_argument("--build-compendium", action="store_true",
+                       help="批量归档后按前缀覆盖更新合订本")
     batch.add_argument("--json", action="store_true", help="输出 JSON")
 
     args = parser.parse_args(argv)
@@ -91,6 +106,16 @@ def main(argv: list[str] | None = None) -> int:
             force=args.force,
             audio_only=True if args.audio_only else None,
             quarantine=False if args.no_quarantine else None)
+        if args.build_compendium and report.get("ok") and report.get("prefix"):
+            out_root = resolve_path(args.output_root) if args.output_root \
+                else resolve_path("output")
+            try:
+                report["compendium"] = build_compendium(
+                    report["prefix"], out_root, cfg=cfg)
+            except Exception as exc:  # noqa: BLE001
+                report["compendium"] = {
+                    "ok": False, "prefix": report.get("prefix"),
+                    "reason": f"{type(exc).__name__}: {exc}"[:300]}
     else:
         report = batch_sessions(
             cfg,
@@ -101,7 +126,8 @@ def main(argv: list[str] | None = None) -> int:
             budget_minutes=args.budget_minutes,
             oldest_first=args.oldest_first,
             force=args.force,
-            quarantine=False if args.no_quarantine else None)
+            quarantine=False if args.no_quarantine else None,
+            build_compendium=args.build_compendium)
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:

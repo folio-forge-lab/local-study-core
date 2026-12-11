@@ -51,8 +51,12 @@ python -m src.session batch --max-sessions 2 --budget-minutes 60 --oldest-first
 
 | 命令 | 关键参数 |
 | --- | --- |
-| `run` | `--config` `--work-root` `--output-root` `--force` `--audio-only` `--no-quarantine` `--json` |
+| `run` | `--config` `--work-root` `--output-root` `--force` `--audio-only` `--no-quarantine` `--build-compendium` `--json` |
 | `batch` | 同上，另加 `--inbox` `--max-sessions` `--budget-minutes` `--oldest-first` |
+
+`--build-compendium`：归档成功后对本轮涉及的 `notes_prefix` 调用
+`src.export.compendium`，覆盖更新 `output/<prefix>/_compendium/` 下的合订本；
+单会话失败或合订本失败只记录在结果中，不影响其余会话。
 
 ## 状态文件
 

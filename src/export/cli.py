@@ -10,6 +10,7 @@ from pathlib import Path
 from ..common.config import get, load_config, resolve_path
 from ..common.logging import setup_console
 from ..synthesize.naming import sanitize
+from .compendium import CompendiumError, build_compendium
 from .run import export_session
 from .sanitizer import UnsafeTeX, sanitize_file
 
@@ -46,6 +47,13 @@ def main(argv: list[str] | None = None) -> int:
     san = sub.add_parser("sanitize", help="只做 TeX 语法预清洗")
     san.add_argument("tex", help=".tex 路径")
 
+    comp = sub.add_parser("compendium", help="生成跨讲全量合订本")
+    comp.add_argument("--prefix", required=True, help="输出前缀目录名，如 LA")
+    comp.add_argument("--output-root", default="", help="笔记输出根目录（默认 output）")
+    comp.add_argument("--no-pdf", action="store_true", help="只生成 Markdown/TeX，不编译 PDF")
+    comp.add_argument("--config", default="", help="本机配置文件路径")
+    comp.add_argument("--json", action="store_true", help="输出 JSON")
+
     args = parser.parse_args(argv)
     if args.command == "sanitize":
         try:
@@ -55,6 +63,30 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print("已修改" if changed else "无需修改")
         return 0
+    if args.command == "compendium":
+        cfg = load_config(args.config or None)
+        output_root = resolve_path(args.output_root) if args.output_root \
+            else resolve_path("output")
+        try:
+            report = build_compendium(args.prefix, output_root, cfg=cfg,
+                                      build_pdf=not args.no_pdf)
+        except (CompendiumError, OSError, ValueError) as exc:
+            print(f"合订本失败：{exc}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+        else:
+            if report.get("locked"):
+                print("合订本正在由另一个进程生成，本次跳过。")
+            elif not report.get("ok"):
+                print(f"合订本未生成：{report.get('reason')}")
+            else:
+                print(f"合订本完成：{report['prefix']}（{report['lectures']} 讲）")
+                print(f"  目录：{report['outputs']['markdown']}")
+                print(f"  编译：{report['compile']['status']}")
+        for warning in report.get("warnings", []):
+            print(f"  警告：{warning}")
+        return 0 if report.get("ok") or report.get("locked") else 1
     if args.command != "run":
         parser.print_help()
         return 2

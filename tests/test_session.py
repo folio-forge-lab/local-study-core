@@ -143,16 +143,22 @@ class BatchTests(unittest.TestCase):
             (broken / "b.wav").write_bytes(b"")
             cfg = _cfg(root)
             with mock.patch("src.preprocess.extract.transcribe_video",
-                            side_effect=fake_transcribe):
+                            side_effect=fake_transcribe), \
+                    mock.patch("src.export.compendium.locate_xelatex",
+                               return_value=None):
                 report = batch_sessions(
                     cfg, inbox_root=root / "inbox", work_root=root / "work",
                     output_root=root / "output", max_sessions=5,
                     budget_minutes=60, executor=fake_executor,
-                    compiler=fake_compiler, quarantine=False)
+                    compiler=fake_compiler, quarantine=False,
+                    build_compendium=True)
             self.assertTrue(report["ok"])
             self.assertEqual(len(report["results"]), 1)
             self.assertTrue(report["results"][0]["ok"])
             self.assertEqual(report["blocked"][0]["session_id"], "broken_session")
+            self.assertTrue(report["compendiums"])
+            compendium_md = root / "output" / "DEMO" / "_compendium" / "DEMO_compendium.md"
+            self.assertTrue(compendium_md.is_file())
 
     def test_max_sessions_limit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

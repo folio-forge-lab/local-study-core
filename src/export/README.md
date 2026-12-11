@@ -64,4 +64,36 @@ TeX Live 的常见安装位置），不写死用户名或盘符。
 }
 ```
 
-测试：`python -m unittest tests.test_export -v`。
+## 跨讲合订本（`compendium.py`）
+
+```powershell
+python -m src.export compendium --prefix <prefix>
+python -m src.export compendium --prefix <prefix> --no-pdf
+```
+
+- 扫描 `output/<prefix>/*`，跳过 `_compendium`、隐藏目录与下划线目录；
+  优先读取 `session_manifest.json`，缺失时兼容仅含 `.md/.tex` 的目录；
+  跳过空堂与标记 `skipped/empty` 的会话。
+- 按 `(lecture_date, session_id)` 升序聚合，生成统一目录、显式锚点与分隔标题；
+  Markdown 标题整体下移一级，图片 `assets/...` 重写为 `../<session_id>/assets/...`
+  （不复制图片）；TeX 的 `\includegraphics{assets/...}` 同样重写。
+- 固定文件名覆盖更新到 `output/<prefix>/_compendium/`：
+
+```text
+<prefix>_compendium.md
+<prefix>_compendium.tex        （复用 sanitizer 预清洗）
+<prefix>_compendium.pdf        （成功时原子覆盖旧文件）
+<prefix>_compendium.log
+compendium_manifest.json
+```
+
+- PDF 先在 `output/<prefix>/.compendium-build-*` 临时目录编译；
+  成功才通过 `common/atomic.py` 原子覆盖旧 PDF。未安装 TeX、编译失败或
+  `--no-pdf` 时保留原有可用 PDF，并在清单 `compile.status` 记录降级状态。
+- 同一 prefix 使用 `_compendium/.compendium.lock` 互斥，防止并发写冲突。
+- 会话侧：`python -m src.session run ... --build-compendium` 与
+  `python -m src.session batch --build-compendium` 会在归档完成后按本轮涉及的
+  prefix 自动覆盖更新合订本。
+
+测试：`python -m unittest tests.test_export -v`（含排序、图片重写、
+二次构建覆盖、编译失败保护与并发锁）。

@@ -14,6 +14,7 @@ from ..common.atomic import atomic_write_text
 from ..common.config import get, load_config, repo_root, resolve_path
 from ..common.hashing import sha256_file
 from ..common.locking import FileLock
+from ..export.compendium import build_compendium as generate_compendium
 from ..preprocess.errors import PreprocessError
 from ..preprocess.extract import SESSION_ID_RE, load_meta
 from ..preprocess.extract import discover_media
@@ -62,7 +63,8 @@ def batch_sessions(cfg: Mapping[str, Any] | None = None, *,
                    oldest_first: bool = False, force: bool = False,
                    executor: Callable[[str, Mapping[str, Any]], dict[str, Any]] | None = None,
                    router=None, compiler: Callable[..., dict[str, Any]] | None = None,
-                   quarantine: bool | None = None) -> dict[str, Any]:
+                   quarantine: bool | None = None,
+                   build_compendium: bool = False) -> dict[str, Any]:
     cfg = dict(cfg or load_config())
     started = time.monotonic()
     inbox = Path(inbox_root).expanduser().resolve() if inbox_root else repo_root() / "inbox"
@@ -104,6 +106,18 @@ def batch_sessions(cfg: Mapping[str, Any] | None = None, *,
                           "reason": f"{type(exc).__name__}: {exc}"[:400]}
             results.append(result)
 
+        compendiums: list[dict[str, Any]] = []
+        if build_compendium:
+            comp_root = resolve_path(output_root) if output_root else resolve_path("output")
+            prefixes = sorted({str(item.get("prefix")) for item in results
+                               if item.get("ok") and item.get("prefix")})
+            for prefix in prefixes:
+                try:
+                    compendiums.append(generate_compendium(prefix, comp_root, cfg=cfg))
+                except Exception as exc:  # noqa: BLE001
+                    compendiums.append({"ok": False, "prefix": prefix,
+                                        "reason": f"{type(exc).__name__}: {exc}"[:300]})
+
         summary = {
             "ok": True, "locked": False,
             "started_at": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -113,6 +127,7 @@ def batch_sessions(cfg: Mapping[str, Any] | None = None, *,
             "blocked": blocked,
             "skipped": skipped,
             "results": results,
+            "compendiums": compendiums,
         }
         state_file = resolve_path(get(cfg, "session.state_file",
                                       "state/session_state.json"))

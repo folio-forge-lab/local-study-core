@@ -21,6 +21,8 @@ output/<prefix>/<session_id>/
 ├─ PDF/<stem>.pdf                    编译成功时生成
 ├─ tasks.json / tasks.md             课后任务清单
 └─ session_manifest.json             下游工作台增量消费入口
+
+output/<prefix>/_compendium/         跨讲合订本（固定文件名覆盖更新）
 ```
 
 ### 两种快速开始
@@ -41,6 +43,7 @@ output/<prefix>/<session_id>/
 python -m src.common.doctor --strict           # 一键体检（验收门禁）
 python -m src.session run inbox/<session_id>   # 单会话全链路
 python -m src.session batch                    # 批量扫描 inbox/
+python -m src.export compendium --prefix <prefix>  # 跨讲合订本
 ```
 
 素材目录规范见 [docs/inbox-contract.md](docs/inbox-contract.md)；
@@ -125,7 +128,7 @@ local-study-core/
 │  ├─ agent/                 ✅ 已实现：任意 CLI 主备 / 熔断 / API 兜底
 │  ├─ tasks/                 ✅ 已实现：课后任务 sidecar（纯静态）
 │  ├─ synthesize/            ✅ 已实现：提示词装配 / 命名 / 交付校验
-│  ├─ export/                ✅ 已实现：TeX 清洗 / 两遍 XeLaTeX / PDF 验收
+│  ├─ export/                ✅ 已实现：TeX 清洗 / 两遍 XeLaTeX / PDF 验收 / 跨讲合订本
 │  ├─ archive/               ✅ 已实现：归档 / session_manifest / 幂等状态
 │  ├─ session/               ✅ 已实现：全链路编排 / 批量 / 锁与预算
 │  └─ README.md              模块契约总览与数据流
@@ -192,8 +195,13 @@ python -m src.session run inbox/<session_id>
 # 3) 批量扫描 inbox/（数量上限 + 墙钟预算 + 会话级异常隔离）
 python -m src.session batch
 python -m src.session batch --max-sessions 2 --budget-minutes 60 --oldest-first
+python -m src.session batch --build-compendium   # 归档后按前缀更新合订本
 
-# 4) 单独重跑某一阶段（排障用）
+# 4) 跨讲合订本（固定文件名覆盖更新，可单独运行）
+python -m src.export compendium --prefix <prefix>
+python -m src.export compendium --prefix <prefix> --no-pdf
+
+# 5) 单独重跑某一阶段（排障用）
 python -m src.preprocess extract inbox/<session_id> --work-root work --audio-only
 python -m src.context build inbox/<session_id> --work-root work --json
 python -m src.tasks extract inbox/<session_id> --work-root work --json
@@ -212,6 +220,10 @@ output/<prefix>/<session_id>/
 ├─ tasks.json / tasks.md          课后任务 sidecar
 ├─ extraction_report.json / export_report.json / context_bundle.md
 └─ session_manifest.json          下游工作台增量消费的稳定接口
+
+output/<prefix>/_compendium/
+├─ <prefix>_compendium.md/.tex/.pdf/.log
+└─ compendium_manifest.json       合订本清单（讲义顺序与产物指针）
 ```
 
 `session_manifest.json` 的字段规范见
