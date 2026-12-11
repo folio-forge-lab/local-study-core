@@ -1,0 +1,88 @@
+# ============================================================================
+# local-study-core · 版本库防火墙
+# 原则：输入素材、运行产物、凭据与本机配置一律不入库。
+# ============================================================================
+
+# ---- 1. 会话输入与运行期目录 ----
+inbox/*
+!inbox/.gitkeep
+work/
+output/
+state/
+logs/
+cache/
+tmp/
+_probe/
+*.work/
+
+# ---- 2. 音视频产物 ----
+*.mp4
+*.mkv
+*.mov
+*.avi
+*.webm
+*.flv
+*.wmv
+*.m4v
+*.mpeg
+*.mpg
+*.ts
+*.mp3
+*.m4a
+*.aac
+*.wav
+*.flac
+*.ogg
+*.opus
+*.wma
+*.srt
+*.ass
+*.vtt
+
+# ---- 3. 文档 / 图片 / 编译产物 ----
+*.pdf
+*.docx
+*.pptx
+*.xlsx
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.bmp
+*.gif
+*.tif
+*.tiff
+*.aux
+*.toc
+*.out
+*.bbl
+*.blg
+*.xdv
+*.synctex.gz
+*.log
+
+# ---- 4. 凭据与本机私有配置 ----
+.env
+.env.*
+*.local.json
+*.pem
+*.key
+.secrets/
+privacy_patterns*.txt
+!tools/privacy_patterns.example.txt
+
+# ---- 5. 环境 / 缓存 / 杂项 ----
+.venv/
+.venv_*/
+venv/
+__pycache__/
+*.py[cod]
+*.lock
+*.bak
+*.bak-*
+*.tmp
+.qoder/
+.qoder_profiles/
+.DS_Store
+Thumbs.db
+desktop.ini

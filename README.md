@@ -1,1 +1,141 @@
 ﻿# local-study-core
+
+把课堂录像 / 录音与配套讲义，在**完全离线**的本地环境中加工成结构化课程笔记（Markdown + PDF）。
+
+> **合规声明**
+> 本仓库仅包含本地离线媒体处理与笔记合成工具，不包含任何网络抓取或平台认证代码，
+> 用户需自行确保输入素材合规（版权、课堂录制许可与个人信息保护均须自行落实）。
+
+## 1. 能力边界
+
+| 本仓库负责（纯本地） | 本仓库明确不包含 |
+| --- | --- |
+| `inbox/` 会话扫描、分类、去重与预算调度 | 教学平台 / 邮箱 / 群聊的任何抓取或轮询 |
+| FFmpeg 音轨提取、分段 ASR、关键帧抽取与去重、本地 OCR | 登录、扫码、Cookie 或会话续期的任何代码 |
+| 本地上下文包：ASR 时间轴 + 板书 OCR + 教材 PDF 切片 | 微信 / IM / 邮件等通知推送与窗口自动化 |
+| 通过**本机已登录**的 CLI Agent 单回合合成笔记 | 素材下载器、云端转写 API、任何联网调用 |
+| XeLaTeX 编译、成品验收、原素材归档与已处理清单 | 日历同步、DDL 管理、账号凭据管理 |
+
+三条设计前提：
+
+1. 素材由使用者自行放入 `inbox/`，原流水线中的「素材获取」阶段被有意移除。
+2. 合成阶段只调用使用者自行安装并完成登录的本地 CLI Agent，本仓库不保存任何令牌。
+3. 所有中间产物与成品都可由 `inbox/` 原料重建；`work/`、`output/` 随时可删。
+
+## 2. 处理链路
+
+```text
+inbox/<session_id>/            素材入口（视频或纯音频 + 可选讲义/教材 PDF）
+        │
+        ▼  阶段 0  src/session      扫描 / 分类 / 哈希去重 / 排队 / 预算
+        │
+        ▼  阶段 2  src/preprocess   音轨分段 + ASR + 关键帧抽取去重 + OCR
+        │            └─ work/<session_id>/{transcript.*, frames/, slides_ocr.md,
+        │                                   frames_overview_*.jpg, extraction_report.json}
+        ▼  阶段 2.5 src/context     本地上下文包（ASR 轴 + 板书 OCR + 教材页码切片）
+        │            └─ work/<session_id>/context_bundle.md
+        ▼  阶段 3  src/synthesize   渲染提示词 → 调用 CLI Agent → Markdown + TeX
+        │            └─ output/<session_id>/<stem>.{md,tex,docx} + assets/
+        ▼  阶段 4  src/export       TeX 清洗 + 两遍 XeLaTeX → PDF + 编译日志
+        │            └─ output/<session_id>/PDF/<stem>.pdf
+        ▼  阶段 5  src/archive      成品验收 → 原素材移入 _archive → 清单登记
+                     └─ inbox/<session_id>/_archive/ + state/processed.json
+```
+
+侧链：`src/tasks` 在逐字稿落地后抽取「本讲课后任务」sidecar，作为阶段 3 提示词的强制保留小节。
+其下游的 DDL 入池 / 通知属于私有前端，不在本仓库。
+
+各阶段的详细输入输出契约见 [src/README.md](src/README.md) 与各模块目录下的 README。
+
+## 3. 目录结构
+
+```text
+local-study-core/
+├─ README.md                 本文件：定位、边界、链路与隐私门禁
+├─ AGENT_BOOTSTRAP.md        单文件部署蓝图（面向本机 AI Agent 的探测与接线指南）
+├─ .gitignore                输入 / 产物 / 凭据防火墙
+├─ inbox/                    素材入口（除 .gitkeep 外全部忽略）
+├─ src/                      模块骨架与输入输出契约（本轮仅文档，不含业务代码）
+│  ├─ session/               阶段 0：扫描、队列、预算、单实例锁
+│  ├─ preprocess/            阶段 2：音轨 / ASR / 关键帧 / OCR
+│  ├─ context/               阶段 2.5：本地上下文包与教材切片
+│  ├─ synthesize/            阶段 3：提示词装配与笔记产物命名
+│  ├─ export/                阶段 4：TeX 清洗、编译与验收
+│  ├─ archive/               阶段 5：归档与已处理清单
+│  ├─ agent/                 无头 CLI Agent 探测与主备调度
+│  ├─ tasks/                 逐字稿课后任务抽取（sidecar）
+│  └─ common/                工具链探测、哈希、锁、日志等公共能力
+├─ prompts/                  提示词模板（会话请求 / 笔记底座 / 学科插件）
+│  ├─ session_brief.md       单会话精编请求模板
+│  ├─ note_template.md       通用笔记底座占位
+│  └─ domains/               学科插件占位（math / physics / cs / humanities）
+├─ docs/
+│  └─ inbox-contract.md      inbox/<session_id>/ 标准契约全文
+├─ tools/
+│  ├─ check_privacy.py       公开仓库隐私门禁（默认读取外部私有规则）
+│  └─ privacy_patterns.example.txt  规则文件格式样例（无真实值）
+└─ work/ output/ state/      运行期目录，由运行器创建，全部 gitignore
+```
+
+## 4. inbox 契约（摘要）
+
+每个会话一个目录，目录名即 `session_id`：
+
+```text
+inbox/<session_id>/
+├─ <media>.mp4 | <media>.m4a ...   恰好一个媒体文件（视频或纯音频）
+├─ docs/                            可选：当堂讲义 / 课件 / 教材 PDF
+│  ├─ slides.pdf
+│  └─ textbook.pdf
+├─ meta.json                        可选：标题、日期、学科、教材页码偏移等
+└─ _archive/                        阶段 5 成功后由流水线创建，存放原素材
+```
+
+两种典型形态：
+
+```text
+# 视频 + 讲义
+inbox/2026-03-05_la-12/
+├─ lecture12.mp4
+├─ docs/slides.pdf
+└─ meta.json
+
+# 纯音频（无画面，不抽帧、不做 OCR）
+inbox/2026-03-06_seminar/
+├─ seminar.m4a
+└─ meta.json
+```
+
+完整字段、校验规则与归档行为见 [docs/inbox-contract.md](docs/inbox-contract.md)。
+
+## 5. 部署
+
+本仓库当前处于**骨架阶段**：模块契约、提示词骨架与隐私门禁已就位，尚无可执行管线。
+部署者（或本机 AI Agent）请按 [AGENT_BOOTSTRAP.md](AGENT_BOOTSTRAP.md) 完成：
+
+1. 探测本机真实 Python（跳过 `WindowsApps` 商店占位符）、FFmpeg、转写引擎、Poppler、XeLaTeX；
+2. 探测本机已安装并登录的 CLI Agent（主用 + 备用）；
+3. 以环境变量 / 本机私有配置完成接线，不向仓库写入任何凭据；
+4. 跑通隐私门禁后，再开始搬运/实现各阶段业务代码。
+
+## 6. 隐私门禁
+
+```powershell
+python tools/check_privacy.py          # 默认读取 E:\.secrets\privacy_patterns.txt
+python tools/check_privacy.py --list   # 只看会检查哪些类别（值一律打码）
+```
+
+- 规则文件位于**仓库之外**，格式见 [tools/privacy_patterns.example.txt](tools/privacy_patterns.example.txt)；
+  支持 `literal|`（忽略大小写字面量）、`regex|` / `regex_i|`（正则）与 `allow_binary|`（人工确认的二进制文件）。
+- 扫描范围：仓库内全部受版本控制的文件 + 未跟踪但未被忽略的文件（自动尊重 `.gitignore`）。
+- 内置兜底规则：本机用户目录绝对路径、常见令牌形态、身份证号、个人邮箱地址。
+- 退出码：`0` 干净 / `1` 有命中 / `2` 规则文件缺失或格式错误。
+- 提交或发布前必须确认**零命中**；命中时报告只显示打码后的片段与行号，不回显原文。
+- `.gitignore` 已屏蔽 `inbox/*`、`work/`、`output/`、`state/`、全部音视频 / PDF / 图片 / Office 产物、
+  `.env`、令牌与私有规则文件，确保门禁扫描不到也不泄露任何素材。
+
+## 7. 免责声明
+
+- 输入素材的版权、课堂录制许可与其中涉及的个人信息，由使用者自行取得授权并承担全部责任。
+- 请勿将任何未脱敏的课堂内容、个人信息或平台凭据提交到公开仓库。
+- 本仓库不提供任何破解、绕过平台限制或批量抓取能力；工具输出仅供个人学习参考。
