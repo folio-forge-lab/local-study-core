@@ -1,8 +1,15 @@
-# context · 阶段 2.5：本地上下文包
+# context · 阶段 2.5：本地上下文包（已实现）
 
 把阶段 2 的原始产物压缩成**一次可读完**的阅读包 `context_bundle.md`，
 供笔记 Agent 在单回合内完成精读。目标是「低 Token、可回查」：
 上下文包只收录代表帧与压缩后的时间轴，原始产物全部保留，按时间戳回查。
+
+```powershell
+python -m src.context build inbox/<session_id> --work-root work --json
+```
+
+**局部异常隔离**：单个 PDF 损坏、加密或某页解析失败只记警告并跳过切片，
+绝不阻断主讲义上下文生成；ASR 缺失才是致命错误。
 
 ## 输入
 
@@ -13,7 +20,7 @@
 | `work/<id>/frames/` | 邻帧去重时做像素比对（存在则使用） |
 | `inbox/<id>/docs/slides.pdf` | 当堂讲义，按页切片（可选） |
 | `inbox/<id>/docs/textbook.pdf` + `meta.textbook.page_offset` | 教材，按页切片（可选） |
-| `work/<id>/lecture_tasks.md` | 课后任务 sidecar（存在则透传给提示词，而非本包） |
+| `work/<id>/tasks.md` / `lecture_tasks.md` | 课后任务 sidecar（存在则透传给提示词，而非本包） |
 
 ## 输出
 
@@ -79,9 +86,14 @@
 - 上下文包生成失败不阻断阶段 3？**默认阻断**：阶段 3 优先读本文件；
   只有明确标记 `degraded: true` 时才允许直接读原始产物。
 
-## 规划文件（尚未实现）
+## 实现文件
 
-- `bundle.py`：上下文包装配与原子写入（临时文件 + rename）。
-- `dedupe.py`：ASR 窗口合并与板书邻帧去重。
-- `pdf_slice.py`：目录定位、章节匹配、按页切片、页偏移换算。
-- `cli.py`：独立补建入口（`--session-id` / `--course-hint` 等参数）。
+| 文件 | 职责 |
+| --- | --- |
+| `speech.py` | 30 秒窗口压缩、语气词过滤、邻句去重 |
+| `board.py` | 板书邻帧二次去重（文本相似度 + 64×64 像素差） |
+| `pdf.py` | Poppler 按页切片、页码换算、扫描页可选 OCR |
+| `bundle.py` | 上下文包装配、原子写入、`context_report.json` |
+| `cli.py` | `build` 子命令 |
+
+测试：`python -m unittest tests.test_context -v`（含损坏 PDF 隔离用例）。

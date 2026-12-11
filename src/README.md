@@ -3,9 +3,10 @@
 本目录按现有离线处理链路的**阶段顺序**划分模块。每个模块只通过文件系统中的
 约定产物通信，不共享隐式内存状态；任何一步失败都必须留下可判读的报告文件。
 
-> 当前状态：`common` 与 `preprocess` 已实现并通过单元测试；
-> 其余模块仍是契约骨架。实现时必须保持本文件与各模块 README 的输入输出口径，
-> 不得静默变更格式。
+> 当前状态：`common`（含 `doctor`）、`preprocess`、`context`、`agent`、
+> `tasks` 与 `synthesize` 已实现并通过单元测试；
+> `session / export / archive` 仍是契约骨架。
+> 实现时必须保持本文件与各模块 README 的输入输出口径，不得静默变更格式。
 
 ## 1. 阶段与模块
 
@@ -13,12 +14,12 @@
 | --- | --- | --- | --- | --- |
 | 0 | [session/](session/README.md) | 扫描 `inbox/`、分类、哈希去重、排队、预算、单实例锁 | `inbox/`、`state/` | 本轮队列计划、`state/session_state.json` |
 | 2 | [preprocess/](preprocess/README.md) | 音轨分段 ASR、关键帧抽取与去重、本地 OCR（✅ 已实现） | 单个媒体文件 | `work/<id>/` 全套提取产物 + `extraction_report.json` |
-| 2.5 | [context/](context/README.md) | ASR 轴压缩、板书 OCR 邻帧去重、教材 PDF 页码切片 | 阶段 2 产物 + `docs/*.pdf` | `work/<id>/context_bundle.md` |
-| 3 | [synthesize/](synthesize/README.md) | 渲染会话提示词、约束产物命名、校验 Agent 交付 | 上下文包 + 模板 + 路由信息 | `output/<id>/<stem>.md/.tex` + `assets/` |
-| — | [agent/](agent/README.md) | 本机 CLI Agent 探测、无头调用、主备切换与失败分类 | 渲染后的提示词 + 路由配置 | 运行回执（stdout/stderr 日志、退出码、失败原因） |
+| 2.5 | [context/](context/README.md) | ASR 轴压缩、板书 OCR 邻帧去重、教材 PDF 页码切片（✅ 已实现） | 阶段 2 产物 + `docs/*.pdf` | `work/<id>/context_bundle.md` |
+| 3 | [synthesize/](synthesize/README.md) | 渲染会话提示词、约束产物命名、校验 Agent 交付（✅ 已实现） | 上下文包 + 模板 + 路由信息 | `output/<id>/<stem>.md/.tex` + `assets/` |
+| — | [agent/](agent/README.md) | 本机 CLI Agent 探测、无头调用、主备切换、API 兜底（✅ 已实现） | 渲染后的提示词 + 路由配置 | 运行回执（stdout/stderr 日志、退出码、失败原因） |
 | 4 | [export/](export/README.md) | TeX 清洗、两遍 XeLaTeX、PDF 与日志验收 | `<stem>.tex` | `output/<id>/PDF/<stem>.pdf` + `<stem>.log` |
 | 5 | [archive/](archive/README.md) | 成品验收、原素材归档、已处理清单登记 | 阶段 2–4 全部产物 + 原素材 | `inbox/<id>/_archive/` + `state/processed.json` |
-| 侧链 | [tasks/](tasks/README.md) | 从逐字稿抽取课后任务 sidecar | `transcript.json` | `lecture_tasks.json/.md` |
+| 侧链 | [tasks/](tasks/README.md) | 从逐字稿抽取课后任务 sidecar（✅ 已实现） | `transcript.json` | `tasks.json/.md`（+ 兼容别名 `lecture_tasks.*`） |
 | 公共 | [common/](common/README.md) | 配置 / .env、Python/FFmpeg/Whisper 探测、哈希、原子写、锁、日志（✅ 已实现） | 本机环境 | 能力报告与可复用的基础函数 |
 
 ## 2. 全局约定

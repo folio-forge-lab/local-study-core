@@ -64,15 +64,15 @@ local-study-core/
 │  └─ config.example.json    本机配置模板（复制为 config.local.json，后者被忽略）
 ├─ inbox/                    素材入口（除 .gitkeep 外全部忽略）
 ├─ src/
-│  ├─ common/                ✅ 已实现：配置 / 工具链探测 / 哈希 / 原子写 / 锁 / 日志
+│  ├─ common/                ✅ 已实现：配置 / 工具链 / doctor / 哈希 / 原子写 / 锁 / 日志
 │  ├─ preprocess/            ✅ 已实现：音轨 / ASR / 关键帧去重 / OCR / 报告
+│  ├─ context/               ✅ 已实现：ASR 压缩 / 邻帧去重 / PDF 切片 / 上下文包
+│  ├─ agent/                 ✅ 已实现：任意 CLI 主备 / 熔断 / API 兜底
+│  ├─ tasks/                 ✅ 已实现：课后任务 sidecar（纯静态）
+│  ├─ synthesize/            ✅ 已实现：提示词装配 / 命名 / 交付校验
 │  ├─ session/               阶段 0：扫描、队列、预算、单实例锁（契约）
-│  ├─ context/               阶段 2.5：本地上下文包与教材切片（契约）
-│  ├─ synthesize/            阶段 3：提示词装配与产物命名（契约）
 │  ├─ export/                阶段 4：TeX 清洗、编译与验收（契约）
 │  ├─ archive/               阶段 5：归档与已处理清单（契约）
-│  ├─ agent/                 CLI Agent 主备调度 + API 兜底（契约）
-│  ├─ tasks/                 逐字稿课后任务抽取（契约）
 │  └─ README.md              模块契约总览与数据流
 ├─ prompts/                  提示词模板（会话请求 / 笔记底座 / 学科插件）
 │  ├─ session_brief.md       单会话精编请求模板
@@ -122,22 +122,32 @@ inbox/2026-03-06_seminar/
 
 ## 5. 快速开始
 
-当前进度：`src/common` 与 `src/preprocess` 已实现并通过 25 项单元测试；
-阶段 0 / 2.5 / 3 / 4 / 5 仍是契约骨架。
+当前进度：`src/common`（含一键体检 `doctor`）、`src/preprocess`、`src/context`、
+`src/agent`、`src/tasks` 与 `src/synthesize` 已实现并通过单元测试；
+阶段 0 / 4 / 5 仍是契约骨架。
 
 ```powershell
-# 1) 工具链探测（跳过 WindowsApps 占位符，列出 FFmpeg / whisper / OCR / Poppler / XeLaTeX）
-python -m src.common.toolchain --json
-python -m src.preprocess doctor --json
+# 0) 配置完成后先跑一键体检（标准验收步骤）
+python -m src.common.doctor
 
-# 2) 单元测试（mock 转写，不需要本机模型）
+# 1) 工具链 / Agent 探测
+python -m src.common.toolchain --json
+python -m src.agent probe --json
+
+# 2) 单元测试（mock 外部进程，不需要本机模型）
 python -m unittest discover -s tests -v
 
-# 3) 合成演示会话（1 秒合成音频；真实 ASR 可能返回空并按契约失败，属预期）
+# 3) 阶段 2：提取（合成演示；真实 ASR 可能返回空并按契约失败，属预期）
 python -m src.preprocess extract examples/demo_session --work-root work --audio-only
 
-# 4) 真实会话（先按下方部署完成接线）
-python -m src.preprocess extract inbox/<session_id> --work-root work --json
+# 4) 阶段 2.5：上下文包
+python -m src.context build inbox/<session_id> --work-root work --json
+
+# 5) 课后任务 sidecar（纯静态，不触达任何外部系统）
+python -m src.tasks extract inbox/<session_id> --work-root work --json
+
+# 6) 阶段 3：提示词装配 + Agent/API + 交付校验
+python -m src.synthesize run inbox/<session_id> --work-root work --output-root output --json
 ```
 
 配置优先级：内置默认值 < `config/config.local.json` < `.env` / 环境变量。
@@ -149,7 +159,8 @@ python -m src.preprocess extract inbox/<session_id> --work-root work --json
 
 部署者（或本机 AI Agent）请按 [AGENT_BOOTSTRAP.md](AGENT_BOOTSTRAP.md) 完成：
 
-1. 探测本机真实 Python（跳过 `WindowsApps` 商店占位符）、FFmpeg、转写引擎、Poppler、XeLaTeX；
+1. 用 `python -m src.common.doctor` 一键体检，按提示补齐 Python / FFmpeg /
+   转写引擎 / OCR / Poppler / XeLaTeX / 中文字体；
 2. 配置主 / 备 CLI Agent（qoder / codex / claude / gemini 或任意本地命令行工具）；
 3. 若本机没有任何可用 CLI，可显式启用 OpenAI 兼容接口兜底（默认关闭）；
 4. 以 `.env` / 本机私有配置接线，不向仓库写入任何凭据；

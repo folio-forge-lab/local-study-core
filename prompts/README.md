@@ -37,6 +37,14 @@
 | `{{tasks_note}}` | 见模板 | `lecture_tasks.md` 是否存在 |
 | `{{export_entry}}` | 部署者提供的编译入口 | 环境探测 |
 | `{{slides_note}}` | 课件 / 教材路径或「无」 | `meta` + `docs/` |
+| `{{mode}}` | `cli` / `api` | 渲染器 |
+
+渲染模式：
+
+- `cli`：`session_brief.md` 只引用本地文件路径，Agent 自行读取；
+- `api`：`src/synthesize/prompt_builder.py` 生成内联提示词，把通用底座、
+  学科插件与 `context_bundle.md` 全文嵌入，要求模型只返回
+  `{"markdown": "...", "tex": "..."}` JSON。API 模式不需要模型访问本地文件。
 
 ## 3. 协作纪律
 

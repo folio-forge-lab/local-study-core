@@ -8,9 +8,16 @@
 3. **不联网抓取**：本仓库只处理使用者放入 `inbox/` 的本地素材；
 4. **失败即停**：探测失败要明确报出缺什么、装到哪里，不得静默降级。
 
-> 当前状态：`src/common` 与 `src/preprocess` 已实现并通过单元测试；
-> 其余阶段仍是契约骨架。本指南覆盖环境探测、隐私门禁、目录自检与预处理冒烟；
-> 业务代码继续搬运后，各阶段运行命令以对应模块 README 为准。
+> 当前状态：`src/common`（含 `doctor` 一键体检）、`src/preprocess`、`src/context`、
+> `src/agent`、`src/tasks` 与 `src/synthesize` 已实现并通过单元测试；
+> `session / export / archive` 仍是契约骨架。配置完成后的**标准验收步骤**是：
+>
+> ```powershell
+> python -m src.common.doctor
+> ```
+>
+> 输出 `结论：环境满足当前阶段要求。` 且退出码为 0 即视为接线完成；
+> 其余阶段命令以对应模块 README 为准。
 
 ---
 
@@ -18,6 +25,7 @@
 
 | # | 能力 | 用途 | 缺失后果 |
 | --- | --- | --- | --- |
+| 0 | `python -m src.common.doctor` | 一键体检并给出修复提示 | 发布/接线前必须跑通 |
 | 1 | 真实 Python ≥ 3.10 | 工具与流水线运行时 | 全部阻断 |
 | 2 | FFmpeg / ffprobe | 音轨提取、分段、抽帧 | 阶段 2 阻断 |
 | 3 | whisper.cpp（`whisper-cli` + 模型） | 本地 ASR | 阶段 2 阻断 |
@@ -296,6 +304,8 @@ LOCAL_STUDY_API_KEY=<密钥，只放 .env，绝不入仓库>
 | `LOCAL_STUDY_AGENT_BACKUP` | 否 | 备用 CLI 可执行文件 |
 | `LOCAL_STUDY_AGENT_BACKUP_NAME` | 否 | 备用槽位名称 |
 | `LOCAL_STUDY_AGENT_BACKUP_ARGS` | 否 | 备用参数，JSON 数组 |
+| `LOCAL_STUDY_AGENT_TIMEOUT` | 否 | 单会话 Agent 回合上限（秒，默认 10800） |
+| `LOCAL_STUDY_AGENT_BUDGET` | 否 | 整轮预算（秒，默认 19800） |
 | `LOCAL_STUDY_API_ENABLED` | 否 | `1` 时允许 API 兜底（默认关闭） |
 | `LOCAL_STUDY_API_BASE_URL` | 否 | OpenAI 兼容端点 |
 | `LOCAL_STUDY_API_MODEL` | 否 | 模型名 |
@@ -310,7 +320,18 @@ LOCAL_STUDY_API_KEY=<密钥，只放 .env，绝不入仓库>
 
 ## 9. 部署自检（按顺序执行）
 
-1. **隐私门禁**
+1. **标准验收：一键体检**
+
+   ```powershell
+   & $env:LOCAL_STUDY_PYTHON -m src.common.doctor
+   ```
+
+   必须输出 `结论：环境满足当前阶段要求。` 且退出码为 0。
+   该命令一次性检查：真实 Python、FFmpeg/ffprobe、whisper-cli 与模型、
+   RapidOCR、Poppler、XeLaTeX、常用中文字体、主/备 CLI 与 API 兜底；
+   缺失项会给出明确修复提示。需要机器可读报告时加 `--json`。
+
+2. **隐私门禁**
 
    ```powershell
    & $env:LOCAL_STUDY_PYTHON tools\check_privacy.py
@@ -318,7 +339,7 @@ LOCAL_STUDY_API_KEY=<密钥，只放 .env，绝不入仓库>
 
    退出码必须为 0；命中时按报告逐条清除后重跑。
 
-2. **版本库脏检查**
+3. **版本库脏检查**
 
    ```powershell
    git status --short
@@ -326,16 +347,14 @@ LOCAL_STUDY_API_KEY=<密钥，只放 .env，绝不入仓库>
 
    确认 `inbox/`、`work/`、`output/`、`state/`、媒体与 PDF 均未出现在待提交列表。
 
-3. **探测矩阵**
+4. **探测矩阵（可选）**
 
    ```powershell
    & $env:LOCAL_STUDY_PYTHON -m src.common.toolchain --json
-   & $env:LOCAL_STUDY_PYTHON -m src.preprocess doctor --json
+   & $env:LOCAL_STUDY_PYTHON -m src.agent probe --json
    ```
 
-   未就绪项写明原因与下一步；`--strict` 可在关键能力缺失时返回非零。
-
-4. **单元测试与合成演示（当前可用）**
+5. **单元测试与合成演示（当前可用）**
 
    ```powershell
    & $env:LOCAL_STUDY_PYTHON -m unittest discover -s tests -v
@@ -351,15 +370,15 @@ LOCAL_STUDY_API_KEY=<密钥，只放 .env，绝不入仓库>
 
    合成音没有语音内容，真实 ASR 可能返回空结果并如实报错；这是预期行为。
 
-5. **首个真实会话**（阶段 3–5 就位后）：
+6. **首个真实会话**（阶段 0 / 4 / 5 就位后）：
 
    - 在 `inbox/` 建一个测试会话，放入**使用者有权处理**的短素材；
-   - 运行阶段 0 → 2 → 2.5，确认 `work/<id>/` 产物结构与
+   - 依次运行阶段 2 → 2.5 → 3，确认 `work/<id>/` 产物结构与
      [docs/inbox-contract.md](docs/inbox-contract.md) 一致；
-   - 再运行阶段 3 → 4 → 5，核对 PDF、日志、归档与清单；
+   - 再运行阶段 4 → 5，核对 PDF、日志、归档与清单；
    - 全程检查日志中无凭据、无其他会话内容。
 
-6. **清理**：测试产物可整目录删除；`inbox/<id>/_archive/` 中的测试素材由使用者决定去留。
+7. **清理**：测试产物可整目录删除；`inbox/<id>/_archive/` 中的测试素材由使用者决定去留。
 
 ---
 

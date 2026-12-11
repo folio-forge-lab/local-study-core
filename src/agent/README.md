@@ -1,8 +1,17 @@
-# agent · 本机 CLI Agent 调度与 API 兜底
+# agent · 本机 CLI Agent 调度与 API 兜底（已实现）
 
 把渲染好的提示词交给**本机已安装的任意命令行 Agent** 无头执行；
 当本机没有任何可用命令行 Agent 时，可选回退到使用者自行配置的
 **OpenAI 兼容推理接口**。本模块不实现登录、不保存令牌、不内置任何服务地址。
+
+```powershell
+python -m src.agent probe --json      # 查看主/备/API 就绪状态
+python -m src.common.doctor           # 一键体检（包含 Agent 就绪检查）
+```
+
+实现文件：`detect.py`（槽位/API 解析）、`classify.py`（失败分类）、
+`headless.py`（stdin / `{prompt_file}`、进程树清理）、`api.py`（OpenAI 兼容兜底）、
+`routes.py`（主备路由与熔断）、`cli.py`（probe）。
 
 ## 1. 配置来源与优先级
 
@@ -168,11 +177,15 @@ LOCAL_STUDY_API_KEY=
 
 预算耗尽属于可预期终止：记录 `budget_exhausted`，会话保留到下一轮，不算失败重试。
 
-## 规划文件（尚未实现）
+## 实现文件（已完成）
 
-- `detect.py`：CLI 定位与登录状态探测。
-- `classify.py`：CLI / API 失败原因分类。
-- `headless.py`：stdin / `{prompt_file}` 传参、超时终止、日志采集、回执。
-- `routes.py`：主备策略、整轮熔断、前置校验。
-- `profiles.py`：本地 profile 枚举与隔离调用。
-- `api_fallback.py`：OpenAI 兼容请求、响应契约解析与降级标记。
+| 文件 | 职责 |
+| --- | --- |
+| `detect.py` | 主/备槽位解析、API 就绪判定、路由计划 |
+| `classify.py` | CLI / API 失败分类（quota / rate / auth / timeout …） |
+| `headless.py` | stdin 或 `{prompt_file}` 投喂、磁盘缓冲、进程树终止 |
+| `api.py` | OpenAI 兼容 `/chat/completions`、JSON 交付契约解析 |
+| `routes.py` | 主备轮换、quota 整轮熔断、cleanup 失败阻断 |
+| `cli.py` | `probe` 子命令 |
+
+测试：`python -m unittest tests.test_agent -v`。

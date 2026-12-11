@@ -1,8 +1,18 @@
-# synthesize · 阶段 3：笔记合成（提示词装配与交付校验）
+# synthesize · 阶段 3：笔记合成（已实现）
 
 把「上下文包 + 模板 + 学科插件 + 路径约定」装配成一份**单回合可收口**的
 Agent 请求，交给 [agent](../agent/README.md) 无头执行，并对 Agent 交付的
 Markdown / TeX 做结构校验与命名收口。
+
+```powershell
+python -m src.synthesize run inbox/<session_id> --work-root work --output-root output --json
+```
+
+- CLI Agent 模式：提示词引用本地文件路径，Agent 直接写产物。
+- API 兜底模式：`prompt_builder` 自动把底座、学科插件与上下文包**内联**进
+  提示词，响应按 `{"markdown": "...", "tex": "..."}` 落盘。
+- 若存在课后任务 sidecar 而讲义缺少「【本讲课后任务提示】」小节，
+  运行器会用 sidecar 内容**静态补写**该区块，再进入结构校验。
 
 本模块不直接调用模型，也不包含任何联网代码；模型能力完全来自本机已登录的
 CLI Agent。
@@ -13,7 +23,7 @@ CLI Agent。
 | --- | --- |
 | `work/<id>/context_bundle.md` | 阶段 2.5 产物（必需） |
 | `work/<id>/extraction_report.json` | 缓存有效性判定（必需） |
-| `work/<id>/lecture_tasks.md` | 课后任务 sidecar（可选，强制保留小节） |
+| `work/<id>/tasks.md` / `lecture_tasks.md` | 课后任务 sidecar（可选，强制保留小节） |
 | `inbox/<id>/meta.json` | `title` / `domain` / `notes_prefix` / `section` 等 |
 | `prompts/session_brief.md` | 请求模板，变量见 [prompts/README.md](../../prompts/README.md) |
 | `prompts/note_template.md` + `prompts/domains/<domain>.md` | 笔记底座与学科插件 |
@@ -116,9 +126,14 @@ Agent 交付后必须校验（只校验，不代写内容）：
 | 校验项缺失 | 失败，允许一次补充回合 |
 | Agent 超时 | 由 `agent` 模块按主备策略处理 |
 
-## 规划文件（尚未实现）
+## 实现文件
 
-- `prompt_builder.py`：模板渲染、变量注入、缓存说明拼装。
-- `naming.py`：stem 生成、非法字符清理、冲突后缀。
-- `validate.py`：Markdown / TeX 结构与图片引用校验。
-- `run.py`：串起渲染 → agent 调用 → 校验 → 报告。
+| 文件 | 职责 |
+| --- | --- |
+| `naming.py` | `<prefix>_<date>_<section>_<topic>`、非法字符清理、冲突后缀 |
+| `prompt_builder.py` | 变量装配、CLI 模板渲染、API 内联提示词 |
+| `validate.py` | 交付结构校验（锚点 / 分层框 / 对照表 / 索引 / 图片 / TeX） |
+| `run.py` | 串起渲染 → Agent/API → 任务区块补写 → 校验 → 报告 |
+| `cli.py` | `run` 子命令 |
+
+测试：`python -m unittest tests.test_synthesize -v`。

@@ -50,6 +50,8 @@ DEFAULTS: dict[str, Any] = {
     "agents": {
         "primary": {"name": "", "executable": "", "args": []},
         "backup": {"name": "", "executable": "", "args": []},
+        "per_item_timeout": 10800,
+        "run_budget": 19800,
         "api": {
             "enabled": False,
             "base_url": "",
@@ -77,6 +79,8 @@ _ENV_MAP: dict[str, tuple[str, str]] = {
     "LOCAL_STUDY_AGENT_BACKUP": ("agents", "backup", "executable"),
     "LOCAL_STUDY_AGENT_BACKUP_NAME": ("agents", "backup", "name"),
     "LOCAL_STUDY_AGENT_BACKUP_ARGS": ("agents", "backup", "args"),
+    "LOCAL_STUDY_AGENT_TIMEOUT": ("agents", "per_item_timeout"),
+    "LOCAL_STUDY_AGENT_BUDGET": ("agents", "run_budget"),
     "LOCAL_STUDY_API_ENABLED": ("agents", "api", "enabled"),
     "LOCAL_STUDY_API_BASE_URL": ("agents", "api", "base_url"),
     "LOCAL_STUDY_API_MODEL": ("agents", "api", "model"),

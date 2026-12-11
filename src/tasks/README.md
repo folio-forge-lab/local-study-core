@@ -1,64 +1,65 @@
-# tasks · 侧链：逐字稿课后任务抽取
+# tasks · 侧链：逐字稿课后任务抽取（已实现）
 
 从逐字稿中抽取「本讲课后任务」sidecar，作为笔记的强制保留小节。
-本模块**只做本地抽取**；任务入池、DDL 管理与提醒推送属于外部私有前端，不在本仓库。
+本模块**只做本地静态抽取**；任务入池、DDL 管理与提醒推送属于外部私有前端，不在本仓库。
+
+```powershell
+python -m src.tasks extract inbox/<session_id> --work-root work --json
+```
 
 ## 输入
 
 | 来源 | 说明 |
 | --- | --- |
-| `work/<id>/transcript.json` | ASR 时间轴（必需） |
-| `work/<id>/transcript.md` | 可读转录稿（可选，便于定位） |
+| `work/<id>/transcript.json` | ASR 时间轴（必需；缺失时降级为空列表并记警告） |
 | `meta.json` | `title` / `lecture_date` 等上下文 |
 
 ## 输出
 
 ```text
 work/<session_id>/
-├─ lecture_tasks.json
-└─ lecture_tasks.md
+├─ tasks.json                规范名（结构化任务）
+├─ tasks.md                  规范名（静态「课后任务提示」区块）
+├─ lecture_tasks.json        兼容别名（内容与 tasks.json 一致）
+└─ lecture_tasks.md          兼容别名（内容与 tasks.md 一致）
 ```
 
-`lecture_tasks.json`：
+`tasks.json`：
 
 ```json
 {
   "schema_version": "1",
-  "session_id": "2026-03-05_la-12",
-  "generated_at": "2026-03-05T23:50:00",
+  "session_id": "2026-03-02_la-05",
+  "lecture_date": "2026-03-02",
+  "title": "线性变换与矩阵表示",
+  "source": "transcript.json",
+  "task_count": 1,
   "tasks": [
     {
-      "title": "习题 3.4 第 2/3/6 题",
-      "detail": "下次课前提交，要求写出完整推导",
-      "due_hint": "下次课前",
-      "timestamp": "01:42:10",
-      "quote": "老师原话摘录……"
+      "title": "完成线性变换习题",
+      "summary": "完成线性变换习题",
+      "due_date": "2026-03-11",
+      "timestamp": "00:00:03",
+      "quote": "课后请大家完成习题三点一，下周三之前交。",
+      "category": "homework",
+      "confidence": 0.9
     }
-  ]
+  ],
+  "warnings": []
 }
 ```
 
-`lecture_tasks.md` 为人类可读版，逐条带时间戳与原话引用，
-供提示词原样收录到笔记末尾的「本讲课后任务提示」小节。
-
 ## 关键规则
 
-1. **只记录证据**：每条任务必须带时间戳与原话引用；
-   推断出的截止时间只能写入 `due_hint`，不得伪造具体日期。
-2. **宁可漏、不可编**：识别置信度不足时不产出条目；
-   无任务时输出空列表，并在 Markdown 中写「本讲未识别到明确课后任务」。
-3. **不改写原意**：题号、章节号、提交方式保留原始表述；
-   OCR/ASR 明显错误只在 `detail` 中标注「（听写待核对）」。
-4. **纯音频同样适用**：任务抽取只依赖转录文本。
-5. **幂等**：素材哈希不变时直接复用已有 sidecar，不重复抽取。
-6. **不触达外部系统**：禁止写任何 DDL / 日历 / 通知队列。
+1. **证据完整**：每条任务带时间戳与原话摘录；`due_date` 由相对/绝对表述
+   推断（周几、明天/后天、下节课、X 月 X 日、N 天/周内、周末、月底），
+   认不出时留空，`due_hint` 由渲染层显示「未提及」。
+2. **宁可漏、不可编**：否定句、假设句、复述旧事、纯举例、课堂叙事一律过滤。
+3. **类别**：`homework` / `reading` / `paper` / `lab` / `quiz` / `other`。
+4. **静态区块**：`render_tasks_block()` 生成固定标题「【本讲课后任务提示】」；
+   `ensure_tasks_block()` 可在讲义缺失时补写，已有则不改。
+5. **完全无状态**：不写日历、不写 DDL、不发通知、不访问网络。
+6. **降级**：`transcript.json` 缺失或解析异常 → 空列表 + 警告，
+   仍然写出 sidecar，不影响讲义主产物。
 
-## 失败语义
-
-- 转录缺失 → 跳过本侧链并记警告，不阻断主链路。
-- 抽取失败 → 记警告，笔记仍可在无任务小节的情况下完成（小节内写明未识别）。
-
-## 规划文件（尚未实现）
-
-- `extract.py`：指令语识别与条目抽取。
-- `sidecar.py`：JSON / Markdown 双格式原子写入与缓存。
+测试：`python -m unittest tests.test_tasks -v`。

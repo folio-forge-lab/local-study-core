@@ -113,6 +113,13 @@ python -m src.preprocess extract inbox/<session_id> --audio-only --force
 `--audio-only` 会强制视频素材也走纯音频链路（`frame_count = 0`）；
 `--work-root` 覆盖默认的 `work/`；`--force` 忽略提取报告缓存。
 
+阶段 2.5 与课后任务 sidecar：
+
+```powershell
+python -m src.context build inbox/<session_id> --work-root work --json
+python -m src.tasks extract inbox/<session_id> --work-root work --json
+```
+
 ## 5. 生命周期
 
 ```text
@@ -149,8 +156,10 @@ work/<session_id>/
 ├─ transcript.json / transcript.md / transcript.srt
 ├─ frames/  frames_overview_*.jpg  slides_ocr.md
 ├─ extraction_report.json
-├─ context_bundle.md
-└─ lecture_tasks.json / lecture_tasks.md        （可选 sidecar）
+├─ context_bundle.md            （阶段 2.5）
+├─ context_report.json          （阶段 2.5 警告与统计）
+├─ tasks.json / tasks.md        （课后任务 sidecar，规范名）
+└─ lecture_tasks.json / .md     （兼容别名，内容一致）
 
 output/<session_id>/
 ├─ <stem>.md

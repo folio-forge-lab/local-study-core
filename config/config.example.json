@@ -49,6 +49,8 @@
         "--ephemeral", "--color", "never", "-"
       ]
     },
+    "per_item_timeout": 10800,
+    "run_budget": 19800,
     "api": {
       "enabled": false,
       "base_url": "",
