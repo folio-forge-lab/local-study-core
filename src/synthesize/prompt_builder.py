@@ -88,6 +88,21 @@ def _pdf_note(session: Path, meta: Mapping[str, Any]) -> str:
     return "\n".join(items) or "无本地课件或教材 PDF。"
 
 
+def _style_note(meta: Mapping[str, Any]) -> str:
+    """可选的笔记风格覆盖：Note Studio 的模板卡片通过 meta 传入。"""
+    name = str(meta.get("note_style_name") or meta.get("note_style")
+               or "").strip()
+    brief = str(meta.get("style_brief") or "").strip()
+    if not brief:
+        return ""
+    return (
+        "## 本次笔记风格覆盖（优先于底座的结构偏好）\n\n"
+        f"- 风格：{name or '自定义'}\n"
+        f"{brief}\n\n"
+        "在不删除底座固定模块、三层来源框、跨讲对照表、自测题与机器可读索引的"
+        "前提下，按上述风格重新组织正文；冲突时以底座硬性约束为准。\n")
+
+
 def _variables(session: Path, work: Path, output: Path, cfg: Mapping[str, Any],
                meta: Mapping[str, Any], mode: str) -> tuple[dict[str, Any], dict[str, Any]]:
     root = repo_root()
@@ -139,6 +154,7 @@ def _variables(session: Path, work: Path, output: Path, cfg: Mapping[str, Any],
         "export_entry": str(get(cfg, "paths.xelatex", "") or "xelatex"),
         "slides_note": _pdf_note(session, meta),
         "naming_rule": naming_rule,
+        "style_note": _style_note(meta),
         "mode": mode,
     }
     extra = {"stem_info": stem_info, "context": context, "note_template_text":
@@ -167,6 +183,8 @@ def _api_prompt(variables: Mapping[str, Any], extra: Mapping[str, Any]) -> str:
 
 ## 学科插件
 {plugin}
+
+{variables['style_note']}
 
 ## 精选上下文包（ASR 时间轴 + 板书 OCR + 参考 PDF 切片）
 {extra['context']}
@@ -200,5 +218,7 @@ def build_prompt(session_dir: str | Path, work_dir: str | Path,
         if not template.strip():
             raise PromptError("缺少 prompts/session_brief.md。")
         prompt = render_template(template, variables)
+        if variables.get("style_note"):
+            prompt = prompt.rstrip() + "\n\n" + variables["style_note"]
     return {"prompt": prompt, "variables": variables, "mode": mode,
             "stem_info": extra["stem_info"], "tasks_present": extra["tasks_present"]}

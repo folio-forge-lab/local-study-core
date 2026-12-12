@@ -92,6 +92,12 @@ def build_context(session_dir: str | Path, work_dir: str | Path,
 
     speech = compress_segments(segments)
     board, board_stats = frame_lines(frames, work)
+    board_extra_path = work / "board_ocr.md"
+    if board_extra_path.is_file():
+        board_extra = board_extra_path.read_text(
+            encoding="utf-8-sig", errors="replace").strip()
+        if board_extra:
+            board += ["", "### 上传的板书照片 OCR", "", board_extra]
     overviews = ((report.get("output") or {}).get("overview_sheets") or []) if report else []
 
     topic = str(meta.get("title") or meta.get("session_id") or session.name)

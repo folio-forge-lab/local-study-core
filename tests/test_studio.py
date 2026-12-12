@@ -1,0 +1,332 @@
+# -*- coding: utf-8 -*-
+"""Note Studio：文件聚合、四阶段任务、导出产物与工作台推送契约。"""
+from __future__ import annotations
+
+import base64
+import json
+import struct
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import quote
+from pathlib import Path
+
+TESTS_DIR = Path(__file__).resolve().parent
+ROOT = TESTS_DIR.parent
+sys.path.insert(0, str(TESTS_DIR))
+sys.path.insert(0, str(ROOT))
+
+from src.common.config import load_config  # noqa: E402
+from src.studio.config import StudioPaths, save_settings  # noqa: E402
+from src.studio.grouping import group_files  # noqa: E402
+from src.studio.jobs import JobManager  # noqa: E402
+from src.studio.push import build_bundle, default_course_slug  # noqa: E402
+from src.studio.server import create_studio_server  # noqa: E402
+from src.studio.templates import get_template  # noqa: E402
+from src.synthesize.prompt_builder import build_prompt  # noqa: E402
+
+PDF_BYTES = (b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n"
+             b"trailer\n<<>>\n%%EOF\n")
+
+
+class FakeProcess:
+    def __init__(self, code: int = 0) -> None:
+        self.code = code
+
+    def poll(self):
+        return self.code
+
+
+class StudioGroupingTests(unittest.TestCase):
+    def test_same_date_bundled_and_split_by_date(self) -> None:
+        groups = group_files([
+            {"name": "2026-03-05_线性代数_第3讲.mp4", "size": 2048,
+             "last_modified": 0},
+            {"name": "2026-03-05_课件.pdf", "size": 512, "last_modified": 0},
+            {"name": "IMG_20260305_板书.jpg", "size": 256, "last_modified": 0},
+            {"name": "2026-03-06_线性代数_第4讲.m4a", "size": 1024,
+             "last_modified": 0},
+        ])
+        self.assertEqual([group["date"] for group in groups],
+                         ["2026-03-06", "2026-03-05"])
+        first = groups[1]
+        self.assertEqual(first["group_id"], "2026-03-05_3")
+        self.assertEqual(first["counts"],
+                         {"video": 1, "audio": 0, "doc": 1, "image": 1})
+        self.assertTrue(first["ready"])
+        self.assertIn("线性代数", first["title"])
+        self.assertEqual(len(first["files"]), 3)
+
+    def test_date_falls_back_to_mtime_and_rejects_unknown(self) -> None:
+        stamp = int(time.mktime((2026, 4, 1, 9, 0, 0, 0, 0, -1)) * 1000)
+        groups = group_files([{"name": "recording.mp3", "size": 1,
+                               "last_modified": stamp}])
+        self.assertEqual(groups[0]["date"], "2026-04-01")
+        with self.assertRaises(ValueError):
+            group_files([{"name": "notes.exe", "size": 1}])
+
+
+class StudioJobTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.paths = StudioPaths.from_root(self.root).ensure()
+        self.session_id = "2026-03-05_session"
+        self.session = self.paths.inbox / self.session_id
+        self.session.mkdir(parents=True)
+        (self.session / "2026-03-05_lecture.mp4").write_bytes(b"fake-media")
+        self.output = self.paths.output / "notes" / self.session_id
+        self.output.mkdir(parents=True)
+        (self.output / "PDF").mkdir(parents=True)
+
+    def fake_runner(self, state):
+        work = self.paths.work / state["session_id"]
+        work.mkdir(parents=True, exist_ok=True)
+        media = self.session / "2026-03-05_lecture.mp4"
+        (work / "extraction_report.json").write_text(json.dumps({
+            "ok": True, "input": {"video": str(media)},
+            "stats": {"frame_count": 1},
+        }), encoding="utf-8")
+        (work / "context_bundle.md").write_text("# 上下文\n", encoding="utf-8")
+        stem = "NOTES_2026-03-05_lecture"
+        (self.output / f"{stem}.md").write_text("# 讲义\n", encoding="utf-8")
+        (self.output / f"{stem}.tex").write_text("% TeX\n", encoding="utf-8")
+        pdf = self.output / "PDF" / f"{stem}.pdf"
+        pdf.write_bytes(PDF_BYTES)
+        (work / "export_report.json").write_text(json.dumps({
+            "ok": True, "status": "ok", "pdf_path": str(pdf),
+        }), encoding="utf-8")
+        (work / "session_report.json").write_text(json.dumps({
+            "ok": True, "stages": [
+                {"stage": "extract", "ok": True},
+                {"stage": "context", "ok": True},
+                {"stage": "synthesize", "ok": True},
+                {"stage": "export", "ok": True, "status": "ok"},
+            ],
+            "compile": {"ok": True, "status": "ok"},
+        }), encoding="utf-8")
+        return FakeProcess(0)
+
+    def wait_done(self, manager, job_id, timeout=8.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            state = manager.get(job_id)
+            if state["status"] in ("done", "warn", "failed"):
+                return state
+            time.sleep(0.05)
+        self.fail("任务未在超时内结束")
+
+    def test_job_phases_and_bundle(self) -> None:
+        manager = JobManager(self.paths, runner=self.fake_runner,
+                             poll_interval=0.05)
+        job = manager.create_job(self.session_id, "cheatsheet", {
+            "title": "演示第 3 讲", "date": "2026-03-05", "domain": "math",
+        })
+        state = self.wait_done(manager, job["job_id"])
+        self.assertEqual(state["status"], "done")
+        self.assertEqual([phase["status"] for phase in state["phases"]],
+                         ["done", "done", "done", "done"])
+        pdf = manager.pdf_path(job["job_id"])
+        self.assertEqual(pdf.read_bytes(), PDF_BYTES)
+        meta = json.loads((self.session / "meta.json").read_text(
+            encoding="utf-8"))
+        self.assertEqual(meta["note_style"], "cheatsheet")
+        self.assertIn("双栏", meta["style_brief"])
+
+        bundle = build_bundle(self.paths, state, course_slug="demo-course",
+                              course_name="演示课程")
+        self.assertEqual(bundle["course"]["slug"], "demo-course")
+        self.assertEqual(base64.b64decode(bundle["notes"]["pdf_base64"]),
+                         PDF_BYTES)
+        self.assertIn("讲义", bundle["notes"]["markdown"])
+        self.assertEqual(bundle["metadata"]["template"], "cheatsheet")
+
+    def test_template_style_reaches_prompt(self) -> None:
+        work = self.paths.work / "prompt"
+        work.mkdir(parents=True)
+        (work / "context_bundle.md").write_text(
+            "## ASR 时间轴\n- 演示\n", encoding="utf-8")
+        output = self.paths.output / "prompt"
+        template = get_template("cheatsheet")
+        meta = {"title": "演示", "lecture_date": "2026-03-05",
+                "domain": "math", "note_style": template["id"],
+                "note_style_name": template["name"],
+                "style_brief": template["style_brief"]}
+        result = build_prompt(self.session, work, output, load_config(),
+                              meta=meta, mode="api")
+        self.assertIn("本次笔记风格覆盖", result["prompt"])
+        self.assertIn("双栏", result["prompt"])
+        self.assertEqual(default_course_slug("线性代数 第3讲", "2026-03-05"),
+                         "note-20260305")
+
+
+class _StubGateway(BaseHTTPRequestHandler):
+    captured: dict = {}
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        body = json.loads(self.rfile.read(length).decode("utf-8"))
+        type(self).captured = {"path": self.path,
+                               "body": body,
+                               "auth": self.headers.get("Authorization", "")}
+        payload = {"ok": True, "import_id": "stub-import",
+                   "course_slug": body.get("course", {}).get("slug"),
+                   "files": []}
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+
+class StudioServerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.paths = StudioPaths.from_root(self.root).ensure()
+        self.gateway = ThreadingHTTPServer(("localhost", 0), _StubGateway)
+        gateway_thread = threading.Thread(target=self.gateway.serve_forever,
+                                          daemon=True)
+        gateway_thread.start()
+        self.addCleanup(self.gateway.server_close)
+        self.addCleanup(self.gateway.shutdown)
+        self.gateway_base = f"http://localhost:{self.gateway.server_address[1]}"
+        save_settings(self.paths, {"workbench_url": self.gateway_base})
+        self.output = self.paths.output / "notes"
+        self.output.mkdir(parents=True)
+
+        def runner(state):
+            session = self.paths.inbox / state["session_id"]
+            media = next(session.glob("*.mp4"))
+            work = self.paths.work / state["session_id"]
+            work.mkdir(parents=True, exist_ok=True)
+            (work / "extraction_report.json").write_text(json.dumps({
+                "ok": True, "input": {"video": str(media)},
+                "stats": {"frame_count": 0},
+            }), encoding="utf-8")
+            (work / "context_bundle.md").write_text("# 上下文\n", encoding="utf-8")
+            out = self.output / state["session_id"]
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "PDF").mkdir(parents=True, exist_ok=True)
+            (out / "demo.md").write_text("# 演示讲义\n", encoding="utf-8")
+            (out / "demo.tex").write_text("% demo\n", encoding="utf-8")
+            pdf = out / "PDF" / "demo.pdf"
+            pdf.write_bytes(PDF_BYTES)
+            (work / "export_report.json").write_text(json.dumps({
+                "ok": True, "status": "ok", "pdf_path": str(pdf),
+            }), encoding="utf-8")
+            (work / "session_report.json").write_text(json.dumps({
+                "ok": True, "stages": [
+                    {"stage": "extract", "ok": True},
+                    {"stage": "context", "ok": True},
+                    {"stage": "synthesize", "ok": True},
+                    {"stage": "export", "ok": True, "status": "ok"},
+                ], "compile": {"ok": True, "status": "ok"},
+            }), encoding="utf-8")
+            return FakeProcess(0)
+
+        manager = JobManager(self.paths, runner=runner, poll_interval=0.05)
+        self.server = create_studio_server(self.paths, host="localhost", port=0,
+                                           jobs=manager)
+        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.base = f"http://localhost:{self.server.server_address[1]}"
+
+    def _get(self, path):
+        with urllib.request.urlopen(self.base + path, timeout=20) as response:
+            return response.status, response.read(), dict(response.headers)
+
+    def _post(self, path, payload):
+        request = urllib.request.Request(
+            self.base + path, data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.status, json.loads(response.read().decode("utf-8"))
+
+    def _upload(self, session_id, name, data):
+        request = urllib.request.Request(
+            f"{self.base}/api/upload?session_id={quote(session_id, safe='')}"
+            f"&name={quote(name, safe='')}",
+            data=data, headers={"Content-Type": "application/octet-stream"},
+            method="POST")
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return json.loads(response.read().decode("utf-8"))
+
+    def test_page_health_plan_and_full_flow(self) -> None:
+        status, body, _ = self._get("/")
+        page = body.decode("utf-8")
+        self.assertEqual(status, 200)
+        self.assertIn("Note Studio", page)
+        self.assertIn("开始生成笔记", page)
+        self.assertNotIn("127" ".0.0.1", page)
+        health = json.loads(self._get("/api/health")[1])
+        self.assertEqual(health["service"], "note-studio")
+
+        plan = self._post("/api/plan", {"files": [
+            {"name": "2026-03-05_第3讲.mp4", "size": 8,
+             "last_modified": 0}]})[1]
+        self.assertEqual(len(plan["groups"]), 1)
+        self.assertTrue(plan["groups"][0]["ready"])
+
+        session_id = plan["groups"][0]["group_id"]
+        self._upload(session_id, "2026-03-05_第3讲.mp4", b"fake-media")
+        self._upload(session_id, "2026-03-05_课件.pdf", PDF_BYTES)
+        job = self._post("/api/jobs", {
+            "session_id": session_id, "template": "practice",
+            "title": "演示第 3 讲", "date": "2026-03-05", "domain": "math",
+        })[1]["job"]
+        deadline = time.monotonic() + 8
+        state = job
+        while time.monotonic() < deadline:
+            state = json.loads(self._get(
+                f"/api/jobs/{job['job_id']}")[1])["job"]
+            if state["status"] in ("done", "warn", "failed"):
+                break
+            time.sleep(0.05)
+        self.assertEqual(state["status"], "done")
+
+        status, pdf, headers = self._get(f"/api/jobs/{job['job_id']}/pdf")
+        self.assertEqual(pdf, PDF_BYTES)
+        self.assertIn("application/pdf", headers.get("Content-Type", ""))
+
+        pushed = self._post(f"/api/jobs/{job['job_id']}/push", {
+            "course_slug": "demo-course", "course_name": "演示课程",
+        })[1]
+        self.assertTrue(pushed["ok"])
+        captured = _StubGateway.captured
+        self.assertTrue(captured["path"].endswith("/api/v1/import/bundle"))
+        self.assertEqual(captured["body"]["course"]["slug"], "demo-course")
+        self.assertEqual(base64.b64decode(
+            captured["body"]["notes"]["pdf_base64"]), PDF_BYTES)
+        self.assertIn("演示", captured["body"]["notes"]["markdown"])
+
+    def test_invalid_template_and_unknown_job(self) -> None:
+        self._upload("2026-03-05_session", "2026-03-05_第3讲.mp4",
+                     b"fake-media")
+        request = urllib.request.Request(
+            self.base + "/api/jobs",
+            data=json.dumps({"session_id": "2026-03-05_session",
+                             "template": "nope"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"}, method="POST")
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(request, timeout=20)
+        self.assertEqual(ctx.exception.code, 400)
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            self._get("/api/jobs/not-exist")
+        self.assertEqual(ctx.exception.code, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -3,6 +3,23 @@
 把本地课程音视频与课件 PDF **离线精编**为可编译的 LaTeX/PDF 结构化讲义与课后任务清单；
 原始音视频不上传、不联网。
 
+> **复制即用提示词（推荐给普通用户）**
+>
+> 下载或克隆本仓库后，把下面整段话发给任意 AI CLI（Qoder / Codex / Claude Code）。
+> AI 会完成环境检测、虚拟环境、默认配置与桌面快捷方式；安装软件前会先征求你的同意。
+>
+> ```text
+> 请作为我的本机安装助手，阅读本仓库 README.md、AGENT_BOOTSTRAP.md 与 INSTALL_WITH_AI.md，
+> 按步骤完成安装；安装任何软件前先征求我的同意，不要执行 git commit / push：
+> 1) 检测 Python 3.10+、FFmpeg、XeLaTeX、Poppler、whisper.cpp 与中文字体；
+> 2) 在仓库根目录创建 .venv（若不存在），并用该解释器补齐 doctor 提示的依赖；
+> 3) 复制 .env.example -> .env、config/config.example.json -> config/config.local.json；
+> 4) 运行 python -m src.common.doctor --strict，把缺失项与修复命令报告给我；
+> 5) 运行 python create_shortcut.py，在 Windows 桌面生成 “Note Studio” 快捷方式；
+> 6) 运行 pythonw app_launcher.py 做一次启动自检，确认 localhost:8768 健康；
+> 7) 素材与产物只留在本机：不上传媒体、不访问云端、不写入任何凭据。
+> ```
+
 ## 首屏导览
 
 ### 这是什么
@@ -48,6 +65,58 @@ python -m src.export compendium --prefix <prefix>  # 跨讲合订本
 
 素材目录规范见 [docs/inbox-contract.md](docs/inbox-contract.md)；
 详细命令、配置与产物布局见第 5 节。
+
+### Note Studio 图形工作台（零门槛入口）
+
+不想碰命令行时，用内置的 **Note Studio**：双击桌面快捷方式，或运行
+`pythonw app_launcher.py`，会以 Edge/Chrome 的 App 模式打开
+`http://localhost:8768`，无地址栏、无标签页；关闭窗口后自动停止后台服务。
+
+三步操作：
+
+1. **拖拽投喂**：把一讲的音视频、课件 PDF/PPTX、板书照片一起拖入；
+   按文件名日期 / 修改时间自动聚合成一个任务包，多天自动拆分。
+2. **选择模板**：标准精讲全量版 / 考前速成 CheatSheet / 习题课复盘版 /
+   快速大纲纪要版；模板只改变写作结构，公式、来源分层与自测题等硬约束不变。
+3. **生成与交付**：点击开始后展示四阶段进度（音视频提取 → 关键帧/板书 OCR →
+   AI 结构化编写 → LaTeX/PDF 编译），完成后左右分栏预览 PDF，并提供
+   **打开所在文件夹** 与 **一键推送到学习工作台** 两个出口。
+
+桌面快捷方式（含自定义图标）：
+
+```powershell
+python create_shortcut.py                 # 生成 %USERPROFILE%\Desktop\Note Studio.lnk
+python app_launcher.py --check            # 检查 localhost:8768 是否健康
+python -m src.studio --port 8768          # 仅启动 Web 服务（调试）
+```
+
+端口约定（全部只监听 localhost）：
+
+| 端口 | 服务 | 说明 |
+| --- | --- | --- |
+| 8765 | `local-study-workbench` Web | 五标签页学习工作台 |
+| 8766 | `local-study-workbench` Gateway | 指令接口 + 标准导入接口 |
+| 8768 | `local-study-core` Note Studio | 拖拽式笔记生成与推送 |
+
+Note Studio 本地 API 摘要：
+
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| GET | `/api/health` | 健康检查（`service=note-studio`） |
+| GET | `/api/config` | 模板目录、设置与工作台地址 |
+| POST | `/api/plan` | 按文件名/时间聚合任务包 |
+| POST | `/api/upload?session_id=&name=` | 原始字节上传到 `inbox/<id>/` |
+| POST | `/api/jobs` | 创建生成任务（模板 + 元数据） |
+| GET | `/api/jobs/<id>` | 四阶段状态、日志尾部与产物 |
+| GET | `/api/jobs/<id>/pdf` | 内嵌 PDF（支持 Range） |
+| POST | `/api/jobs/<id>/open-folder` | 打开产物文件夹 |
+| POST | `/api/jobs/<id>/push` | 推送到工作台 `localhost:8766` |
+
+推送使用工作台的标准插件契约
+`POST http://localhost:8766/api/v1/import/bundle`，写入
+`courses/<slug>/imports/<import_id>/`（PDF、Markdown、知识砖与元数据）；
+导入后可在 8765 工坊的「导入笔记」中查看，也可从工坊的
+**新建 / 生成笔记** 按钮反向唤起 Note Studio。
 
 ### 项目边界（坦诚说明）
 
@@ -115,6 +184,10 @@ inbox/<session_id>/            素材入口（视频或纯音频 + 可选讲义/
 local-study-core/
 ├─ README.md                 本文件：定位、边界、链路与隐私门禁
 ├─ AGENT_BOOTSTRAP.md        单文件部署蓝图（探测、接线与自检）
+├─ INSTALL_WITH_AI.md        复制即用的 AI 安装协议与环境清单
+├─ app_launcher.py           Note Studio 伪原生启动器（pythonw，8768）
+├─ create_shortcut.py        Windows 桌面快捷方式生成（自定义图标）
+├─ assets/                   生成的图标（note_studio.ico，自动重建）
 ├─ .gitattributes            文本统一 LF；媒体标记为 binary
 ├─ .gitignore                输入 / 产物 / 凭据防火墙
 ├─ .env.example              本机环境变量模板（复制为 .env，后者被忽略）
@@ -131,6 +204,7 @@ local-study-core/
 │  ├─ export/                ✅ 已实现：TeX 清洗 / 两遍 XeLaTeX / PDF 验收 / 跨讲合订本
 │  ├─ archive/               ✅ 已实现：归档 / session_manifest / 幂等状态
 │  ├─ session/               ✅ 已实现：全链路编排 / 批量 / 锁与预算
+│  ├─ studio/                ✅ 已实现：Note Studio（8768）/ 任务 / 推送 / 图标
 │  └─ README.md              模块契约总览与数据流
 ├─ prompts/                  提示词模板（会话请求 / 笔记底座 / 学科插件）
 │  ├─ session_brief.md       单会话精编请求模板
@@ -140,9 +214,10 @@ local-study-core/
 │  └─ inbox-contract.md      inbox/<session_id>/ 标准契约全文
 ├─ examples/
 │  └─ demo_session/          合成演示会话（1 秒合成音频 + meta.json）
-├─ tests/                    common / preprocess 单元测试
+├─ tests/                    common / preprocess / studio / launcher 单元测试
 ├─ tools/
 │  ├─ check_privacy.py       公开仓库隐私门禁（默认读取外部私有规则）
+│  ├─ make_icon.py           纯 Python 生成 assets/note_studio.ico
 │  └─ privacy_patterns.example.txt  规则文件格式样例（无真实值）
 └─ work/ output/ state/      运行期目录，由运行器创建，全部忽略
 ```
@@ -208,6 +283,12 @@ python -m src.tasks extract inbox/<session_id> --work-root work --json
 python -m src.synthesize run inbox/<session_id> --work-root work --output-root output --json
 python -m src.export run inbox/<session_id> --work-root work --output-root output --json
 python -m src.archive run inbox/<session_id> --work-root work --output-root output --json
+
+# 6) 图形工作台与桌面快捷方式
+python -m src.studio --port 8768          # 仅启动 Note Studio Web
+python app_launcher.py --no-browser       # 启动器调试（有控制台）
+python app_launcher.py --check            # 健康检查
+python create_shortcut.py                 # 生成桌面 .lnk（自定义图标）
 ```
 
 ### v0.1 产物布局
@@ -250,7 +331,7 @@ output/<prefix>/_compendium/
 ## 6. 隐私门禁
 
 ```powershell
-python tools/check_privacy.py          # 默认读取 E:\.secrets\privacy_patterns.txt
+python tools/check_privacy.py          # 默认读取仓库上级目录的 .secrets/privacy_patterns.txt
 python tools/check_privacy.py --list   # 只看会检查哪些类别（值一律打码）
 ```
 
@@ -261,7 +342,11 @@ python tools/check_privacy.py --list   # 只看会检查哪些类别（值一律
 - 退出码：`0` 干净 / `1` 有命中 / `2` 规则文件缺失或格式错误。
 - 提交或发布前必须确认**零命中**；命中时报告只显示打码后的片段与行号，不回显原文。
 - `.gitignore` 已屏蔽 `inbox/*`、`work/`、`output/`、`state/`、全部音视频 / PDF / 图片 / Office 产物、
-  `.env`、令牌与私有规则文件，确保门禁扫描不到也不泄露任何素材。
+  `.env`、令牌与私有规则文件，确保门禁扫描不到也不泄露任何素材；
+  Note Studio 的 `assets/note_studio.ico` 也属于生成物，由
+  `create_shortcut.py` / `tools/make_icon.py` 自动重建，不进入版本库。
+- 所有新增服务与文档统一使用 `localhost` 表述，不出现回环 IP 字面量；
+  服务只监听本机，不提供任何局域网监听开关。
 - `.env.example` 与 `config/config.example.json` 只含占位符，允许入库；
   真实的 `.env` / `config.local.json` 永远不入库。
 

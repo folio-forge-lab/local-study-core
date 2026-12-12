@@ -2,6 +2,7 @@
 """跨平台原子写入：同目录临时文件 + fsync + os.replace。"""
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 from pathlib import Path
@@ -33,3 +34,9 @@ def atomic_write_bytes(path: str | Path, data: bytes) -> None:
 
 def atomic_write_text(path: str | Path, text: str, encoding: str = "utf-8") -> None:
     _atomic_write(path, str(text).encode(encoding))
+
+
+def atomic_write_json(path: str | Path, payload, *, ensure_ascii: bool = False,
+                      indent: int | None = 2) -> None:
+    atomic_write_text(path, json.dumps(payload, ensure_ascii=ensure_ascii,
+                                       indent=indent) + "\n")

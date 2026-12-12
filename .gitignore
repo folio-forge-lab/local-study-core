@@ -42,6 +42,8 @@ doctor.json
 *.vtt
 
 # ---- 3. 文档 / 图片 / 编译产物 ----
+# Note Studio 图标为生成物（create_shortcut.py / tools/make_icon.py 自动重建）
+assets/note_studio.ico
 *.pdf
 *.docx
 *.pptx

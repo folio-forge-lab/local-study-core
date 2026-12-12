@@ -1,5 +1,9 @@
 # 单文件部署蓝图（面向本机 AI Agent）
 
+> 普通用户请优先使用 [INSTALL_WITH_AI.md](INSTALL_WITH_AI.md) 的“复制即用提示词”；
+> 本文件用于需要逐项手工排障的部署者。装好后可运行 `pythonw app_launcher.py`
+> 打开 `localhost:8768` 的 Note Studio。
+
 本文件是 `local-study-core` 的**本机接线指南**，供后续部署者（人或本机 AI Agent）
 按步骤探测环境、完成接线并自检。原则：
 
@@ -311,7 +315,7 @@ LOCAL_STUDY_API_KEY=<密钥，只放 .env，绝不入仓库>
 | `LOCAL_STUDY_API_BASE_URL` | 否 | OpenAI 兼容端点 |
 | `LOCAL_STUDY_API_MODEL` | 否 | 模型名 |
 | `LOCAL_STUDY_API_KEY` | 否 | 兜底密钥；只放 `.env`，绝不入库 |
-| `LOCAL_STUDY_PRIVACY_RULES` | 是 | 隐私规则文件（默认 `E:\.secrets\privacy_patterns.txt`） |
+| `LOCAL_STUDY_PRIVACY_RULES` | 是 | 隐私规则文件（默认仓库上级目录的 `.secrets/privacy_patterns.txt`） |
 
 建议用「用户级环境变量」或本机 `.env` 注入；仓库内不得出现任何本机绝对路径。
 `.env` 与 `config/config.local.json` 均已被 `.gitignore` 忽略，模板见

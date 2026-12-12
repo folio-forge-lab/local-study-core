@@ -66,7 +66,7 @@ python -m src.common.toolchain --strict    # 关键能力缺失时返回非零
 | `LOCAL_STUDY_AGENT_BACKUP` / `_NAME` / `_ARGS` | 备用 CLI 槽位 |
 | `LOCAL_STUDY_API_ENABLED` / `_BASE_URL` / `_MODEL` | API 兜底开关与端点 |
 | `LOCAL_STUDY_API_KEY` | 兜底密钥（仅 agent 在读，禁止入库/入日志） |
-| `LOCAL_STUDY_PRIVACY_RULES` | 隐私规则文件（默认 `E:\.secrets\privacy_patterns.txt`） |
+| `LOCAL_STUDY_PRIVACY_RULES` | 隐私规则文件（默认仓库上级目录的 `.secrets/privacy_patterns.txt`） |
 
 ## 4. 已实现的基础组件
 

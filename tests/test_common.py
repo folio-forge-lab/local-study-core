@@ -102,6 +102,9 @@ class ConfigTests(unittest.TestCase):
             clean_env = {k: v for k, v in os.environ.items()
                          if not k.startswith("LOCAL_STUDY_")}
             with mock.patch.dict(os.environ, clean_env, clear=True):
+                # 本机可能已存在仓库根 .env；显式指向不存在的文件保证测试隔离。
+                os.environ["LOCAL_STUDY_ENV_FILE"] = str(
+                    Path(tmp) / "missing.env")
                 cfg = load_config(path)
                 self.assertEqual(get(cfg, "preprocess.work_root"), "custom-work")
                 os.environ["LOCAL_STUDY_WORK_ROOT"] = "env-work"

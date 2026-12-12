@@ -7,7 +7,7 @@ r"""local-study-core 公开仓库隐私门禁。
     python tools/check_privacy.py --list      # 只看检查项（值一律打码）
     python tools/check_privacy.py <路径>...   # 只扫指定文件 / 目录
 
-规则文件默认读取 E:\.secrets\privacy_patterns.txt，
+规则文件默认读取仓库上级目录的 .secrets/privacy_patterns.txt，
 可用 --rules 或环境变量 LOCAL_STUDY_PRIVACY_RULES 覆盖。
 规则文件每行一条：
 
@@ -46,7 +46,8 @@ from pathlib import Path
 BASE = Path(__file__).resolve().parent.parent
 
 DEFAULT_RULES = Path(os.environ.get(
-    "LOCAL_STUDY_PRIVACY_RULES", r"E:\.secrets\privacy_patterns.txt"))
+    "LOCAL_STUDY_PRIVACY_RULES")
+    or (BASE.parent / ".secrets" / "privacy_patterns.txt"))
 
 MAX_FILE_BYTES = 8 * 1024 * 1024
 MAX_FINDINGS = 300

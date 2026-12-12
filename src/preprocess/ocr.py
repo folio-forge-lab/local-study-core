@@ -48,6 +48,36 @@ def ocr_frame(out_dir: Path, frame: dict[str, Any], ratios, engine,
     frame["ocr_mean_confidence"] = mean
 
 
+def ocr_image_files(paths, out_path: Path, *, min_confidence: float = 0.25
+                    ) -> dict[str, Any]:
+    """对上传的板书照片执行本地 OCR，输出 board_ocr.md。
+
+    该入口供 Note Studio 使用；缺少 RapidOCR / PIL / numpy 时抛出
+    PreprocessError，由调用方降级为“仅归档照片”。
+    """
+    from PIL import Image
+    import numpy as np
+
+    engine = create_engine()
+    blocks: list[str] = ["# 上传的板书照片 OCR", ""]
+    total_lines = 0
+    path_list = [Path(raw) for raw in paths]
+    for index, path in enumerate(path_list, start=1):
+        with Image.open(path) as source:
+            lines, text, mean = recognize(
+                np.asarray(source.convert("RGB")), engine, min_confidence)
+        total_lines += len(lines)
+        blocks += [f"## 板书照片 {index} · `{path.name}`", ""]
+        if text:
+            title = ("**OCR 文本（平均置信度 %.1f%%）**" % (mean * 100)) \
+                if mean is not None else "**OCR 文本**"
+            blocks += [title, "", "```text", text, "```", ""]
+        else:
+            blocks += ["未识别到达到阈值的文字，请直接查看照片。", ""]
+    atomic_write_text(out_path, "\n".join(blocks) + "\n")
+    return {"images": len(path_list), "lines": total_lines}
+
+
 def write_summary(src_name: str, out_dir: Path, frames: list[dict[str, Any]],
                   params, stats: dict[str, Any]) -> None:
     lines = [
