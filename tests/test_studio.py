@@ -188,6 +188,50 @@ class _StubGateway(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
 
+class _StubWorkbenchWeb(BaseHTTPRequestHandler):
+    """工作台 8765 的只读空间接口 + 新建空间接口（离线桩）。"""
+
+    captured: dict = {}
+    spaces = [
+        {"slug": "calculus-1", "name": "Calculus I (Demo)",
+         "category": "study", "category_label": "学习", "domain": "math"},
+        {"slug": "camping-weekend", "name": "周末露营",
+         "category": "life", "category_label": "生活", "domain": "生活"},
+    ]
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _send(self, payload: dict, status: int = 200) -> None:
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self):
+        if self.path.split("?")[0] == "/api/spaces":
+            self._send({"ok": True, "spaces": type(self).spaces,
+                        "status_labels": {}})
+            return
+        self._send({"ok": False, "error": "Not Found"}, status=404)
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        body = json.loads(self.rfile.read(length).decode("utf-8"))
+        if self.path.split("?")[0] == "/api/v1/onboarding/course":
+            type(self).captured = {"path": self.path, "body": body,
+                                   "auth": self.headers.get("Authorization", "")}
+            slug = str(body.get("slug") or "space-1")
+            self._send({"ok": True, "course": {
+                "slug": slug, "name": body.get("name"),
+                "category": body.get("category") or "",
+                "sessions_total": 0}, "warnings": []})
+            return
+        self._send({"ok": False, "error": "Not Found"}, status=404)
+
+
 class StudioServerTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -201,7 +245,19 @@ class StudioServerTests(unittest.TestCase):
         self.addCleanup(self.gateway.server_close)
         self.addCleanup(self.gateway.shutdown)
         self.gateway_base = f"http://localhost:{self.gateway.server_address[1]}"
-        save_settings(self.paths, {"workbench_url": self.gateway_base})
+        self.workbench = ThreadingHTTPServer(("localhost", 0),
+                                             _StubWorkbenchWeb)
+        workbench_thread = threading.Thread(
+            target=self.workbench.serve_forever, daemon=True)
+        workbench_thread.start()
+        self.addCleanup(self.workbench.server_close)
+        self.addCleanup(self.workbench.shutdown)
+        self.workbench_base = (f"http://localhost:"
+                               f"{self.workbench.server_address[1]}")
+        save_settings(self.paths, {
+            "workbench_url": self.gateway_base,
+            "workbench_web": self.workbench_base,
+        })
         self.output = self.paths.output / "notes"
         self.output.mkdir(parents=True)
 
@@ -270,6 +326,10 @@ class StudioServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("Note Studio", page)
         self.assertIn("开始生成笔记", page)
+        self.assertIn("目标空间", page)
+        self.assertIn("新建空间", page)
+        self.assertIn("生活", page)
+        self.assertIn("学习", page)
         self.assertNotIn("127" ".0.0.1", page)
         health = json.loads(self._get("/api/health")[1])
         self.assertEqual(health["service"], "note-studio")
@@ -303,14 +363,52 @@ class StudioServerTests(unittest.TestCase):
 
         pushed = self._post(f"/api/jobs/{job['job_id']}/push", {
             "course_slug": "demo-course", "course_name": "演示课程",
+            "workbench_web": self.workbench_base, "remember": True,
         })[1]
         self.assertTrue(pushed["ok"])
+        self.assertEqual(pushed["workbench_web"], self.workbench_base)
+        saved = json.loads((self.paths.state / "studio_config.json").read_text(
+            encoding="utf-8"))
+        self.assertEqual(saved["workbench_web"], self.workbench_base)
+        self.assertEqual(saved["last_course_slug"], "demo-course")
         captured = _StubGateway.captured
         self.assertTrue(captured["path"].endswith("/api/v1/import/bundle"))
         self.assertEqual(captured["body"]["course"]["slug"], "demo-course")
         self.assertEqual(base64.b64decode(
             captured["body"]["notes"]["pdf_base64"]), PDF_BYTES)
         self.assertIn("演示", captured["body"]["notes"]["markdown"])
+
+    def test_workbench_spaces_and_create_space(self) -> None:
+        spaces = json.loads(self._get("/api/workbench/spaces")[1])
+        self.assertTrue(spaces["ok"])
+        self.assertEqual([row["slug"] for row in spaces["spaces"]],
+                         ["calculus-1", "camping-weekend"])
+        self.assertEqual(spaces["spaces"][0]["category_label"], "学习")
+        self.assertEqual(spaces["spaces"][1]["category"], "life")
+
+        status, created = self._post("/api/workbench/space", {
+            "name": "旅行计划", "category": "life", "domain": "生活",
+        })
+        self.assertEqual(status, 200)
+        self.assertTrue(created["ok"])
+        self.assertEqual(created["space"]["slug"], "space-1")
+        self.assertEqual(created["space"]["category"], "life")
+        self.assertEqual(created["space"]["category_label"], "生活")
+        captured = _StubWorkbenchWeb.captured
+        self.assertTrue(captured["path"].endswith("/api/v1/onboarding/course"))
+        self.assertEqual(captured["body"]["name"], "旅行计划")
+        self.assertEqual(captured["body"]["category"], "life")
+
+        request = urllib.request.Request(
+            self.base + "/api/workbench/space",
+            data=json.dumps({"name": "非法分类", "category": "nope"}).encode(
+                "utf-8"),
+            headers={"Content-Type": "application/json"}, method="POST")
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(request, timeout=20)
+        self.assertEqual(ctx.exception.code, 400)
+        error = json.loads(ctx.exception.read().decode("utf-8"))
+        self.assertEqual(error["error"]["code"], "space_create_failed")
 
     def test_invalid_template_and_unknown_job(self) -> None:
         self._upload("2026-03-05_session", "2026-03-05_第3讲.mp4",

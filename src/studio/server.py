@@ -19,7 +19,14 @@ from .config import (
 from .grouping import ALLOWED_SUFFIXES, DOC_SUFFIXES, group_files
 from .jobs import SESSION_ID_RE, JobError, JobManager
 from .page import PAGE
-from .push import PushError, build_bundle, default_course_slug, push_bundle
+from .push import (
+    PushError,
+    build_bundle,
+    create_workbench_space,
+    default_course_slug,
+    fetch_workbench_spaces,
+    push_bundle,
+)
 from .templates import list_templates
 
 MAX_JSON_BYTES = 4 * 1024 * 1024
@@ -128,6 +135,17 @@ class StudioHandler(BaseHTTPRequestHandler):
         if path == "/api/settings":
             self._json({"ok": True,
                         "settings": public_settings(self.server.paths)})
+            return
+        if path == "/api/workbench/spaces":
+            query = parse_qs(parsed.query or "")
+            web = (query.get("web") or [""])[0]
+            settings = load_settings(self.server.paths)
+            try:
+                self._json(fetch_workbench_spaces(
+                    settings, workbench_web=str(web or "")))
+            except PushError as exc:
+                self._error(str(exc), status=502,
+                            code="workbench_unavailable")
             return
         if path == "/api/jobs":
             query = parse_qs(parsed.query or "")
@@ -246,6 +264,9 @@ class StudioHandler(BaseHTTPRequestHandler):
             self._json({"ok": True, "settings": public_settings(paths),
                         "has_token": bool(settings.get("workbench_token"))})
             return
+        if path == "/api/workbench/space":
+            self._create_space(payload)
+            return
         match = JOB_ACTION_RE.match(path)
         if match:
             job_id, action = match.groups()
@@ -356,6 +377,24 @@ class StudioHandler(BaseHTTPRequestHandler):
             return
         self._json({"ok": True, "folder": folder})
 
+    def _create_space(self, payload: dict[str, Any]) -> None:
+        settings = load_settings(self.server.paths)
+        try:
+            result = create_workbench_space(
+                settings,
+                name=str(payload.get("name") or ""),
+                slug=str(payload.get("slug") or ""),
+                category=str(payload.get("category") or ""),
+                domain=str(payload.get("domain") or ""),
+                workbench_web=str(payload.get("web")
+                                  or payload.get("workbench_web") or ""),
+                token=str(payload.get("token")
+                          or payload.get("workbench_token") or ""))
+        except PushError as exc:
+            self._error(str(exc), code="space_create_failed")
+            return
+        self._json(result)
+
     def _push(self, job_id: str, payload: dict[str, Any]) -> None:
         paths = self.server.paths
         settings = load_settings(paths)
@@ -369,6 +408,8 @@ class StudioHandler(BaseHTTPRequestHandler):
             slug = default_course_slug(str(state.get("title") or ""),
                                        str(state.get("date") or ""))
         course_name = str(payload.get("course_name") or "").strip()
+        web = str(payload.get("workbench_web")
+                  or settings.get("workbench_web") or "").rstrip("/")
         try:
             bundle = build_bundle(paths, state, course_slug=slug,
                                   course_name=course_name)
@@ -384,10 +425,10 @@ class StudioHandler(BaseHTTPRequestHandler):
         if payload.get("remember"):
             updates["workbench_url"] = str(
                 payload.get("workbench_url") or settings.get("workbench_url"))
+            updates["workbench_web"] = web
             if payload.get("workbench_token"):
                 updates["workbench_token"] = str(payload["workbench_token"])
         save_settings(paths, updates)
-        web = str(settings.get("workbench_web") or "").rstrip("/")
         self._json({"ok": True, "import": result,
                     "workbench_web": web,
                     "bundle": {"course_slug": slug,

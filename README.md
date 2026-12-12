@@ -110,13 +110,16 @@ Note Studio 本地 API 摘要：
 | GET | `/api/jobs/<id>` | 四阶段状态、日志尾部与产物 |
 | GET | `/api/jobs/<id>/pdf` | 内嵌 PDF（支持 Range） |
 | POST | `/api/jobs/<id>/open-folder` | 打开产物文件夹 |
+| GET | `/api/workbench/spaces` | 读取工作台空间列表（含生活 / 项目 / 学习分类） |
+| POST | `/api/workbench/space` | 在工作台新建空间（名称 / 分类 / 可选标识） |
 | POST | `/api/jobs/<id>/push` | 推送到工作台 `localhost:8766` |
 
 推送使用工作台的标准插件契约
-`POST http://localhost:8766/api/v1/import/bundle`，写入
-`courses/<slug>/imports/<import_id>/`（PDF、Markdown、知识砖与元数据）；
-导入后可在 8765 工坊的「导入笔记」中查看，也可从工坊的
-**新建 / 生成笔记** 按钮反向唤起 Note Studio。
+`POST http://localhost:8766/api/v1/import/bundle`，写入所选空间的
+`courses/<slug>/imports/<import_id>/`（PDF、Markdown、知识砖与元数据）。
+推送弹窗会从 8765 读取已有空间（含生活 / 项目 / 学习分类），可直接选择，
+也可新建空间后一键推送；导入后在工作台「空间与资料」的「导入笔记」中查看，
+并可从空间卡片反向唤起 Note Studio。
 
 ### 项目边界（坦诚说明）
 

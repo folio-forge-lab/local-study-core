@@ -187,5 +187,124 @@ def settings_for_push(paths: StudioPaths) -> dict[str, Any]:
     return load_settings(paths)
 
 
+# ------------------------------------------------------------ 工作台空间 ----
+SPACE_CATEGORIES = ("", "life", "project", "work", "study")
+SPACE_CATEGORY_LABELS = {
+    "": "通用", "life": "生活", "project": "项目",
+    "work": "工作", "study": "学习",
+}
+
+
+def _workbench_base(settings: Mapping[str, Any], workbench_web: str = "") -> str:
+    base = str(workbench_web or settings.get("workbench_web") or "").strip()
+    if not re.match(r"^https?://", base, re.I):
+        raise PushError("工作台界面地址必须以 http:// 或 https:// 开头。")
+    return base.rstrip("/")
+
+
+def _json_request(url: str, *, payload: Mapping[str, Any] | None = None,
+                  token: str = "", timeout: float = 10.0) -> dict[str, Any]:
+    data = None
+    headers = {"Accept": "application/json"}
+    if payload is not None:
+        data = json.dumps(dict(payload), ensure_ascii=False).encode("utf-8")
+        headers["Content-Type"] = "application/json; charset=utf-8"
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    request = urllib.request.Request(
+        url, data=data, headers=headers,
+        method="POST" if data is not None else "GET")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")
+        try:
+            parsed = json.loads(detail)
+            message = (parsed.get("error") or {}).get("message") or detail
+        except (json.JSONDecodeError, AttributeError):
+            message = detail[:300]
+        raise PushError(f"工作台拒绝请求（HTTP {exc.code}）：{message}") from None
+    except urllib.error.URLError as exc:
+        raise PushError(f"无法连接工作台界面（8765）：{exc.reason}") from None
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        raise PushError("工作台界面返回了非 JSON 响应。") from None
+    if not isinstance(parsed, dict):
+        raise PushError("工作台界面返回格式不正确。")
+    if not parsed.get("ok"):
+        error = parsed.get("error")
+        message = error.get("message") if isinstance(error, dict) else str(error)
+        raise PushError(f"工作台请求失败：{message}")
+    return parsed
+
+
+def fetch_workbench_spaces(settings: Mapping[str, Any], *,
+                           workbench_web: str = "", token: str = "",
+                           timeout: float = 8.0) -> dict[str, Any]:
+    """读取工作台通用「空间」列表（含生活 / 项目 / 学习分类）。"""
+    base = _workbench_base(settings, workbench_web)
+    effective_token = str(token or settings.get("workbench_token") or "").strip()
+    payload = _json_request(base + "/api/spaces", token=effective_token,
+                            timeout=timeout)
+    spaces = []
+    for row in payload.get("spaces") or []:
+        if not isinstance(row, Mapping):
+            continue
+        slug = str(row.get("slug") or "").strip()
+        if not slug:
+            continue
+        category = str(row.get("category") or "").strip()
+        spaces.append({
+            "slug": slug,
+            "name": str(row.get("name") or slug),
+            "category": category,
+            "category_label": str(row.get("category_label")
+                                  or SPACE_CATEGORY_LABELS.get(category, category)
+                                  or "通用"),
+        })
+    return {"ok": True, "workbench_web": base, "spaces": spaces,
+            "category_labels": SPACE_CATEGORY_LABELS}
+
+
+def create_workbench_space(settings: Mapping[str, Any], *, name: str,
+                           slug: str = "", category: str = "",
+                           domain: str = "", workbench_web: str = "",
+                           token: str = "", timeout: float = 15.0) -> dict[str, Any]:
+    """在工作台新建通用空间；成功后返回 slug / 名称 / 分类。"""
+    name = str(name or "").strip()
+    if not name:
+        raise PushError("请填写新空间名称。")
+    category = str(category or "").strip().lower()
+    if category not in SPACE_CATEGORIES:
+        raise PushError("空间分类只支持 life / project / work / study（或留空）。")
+    base = _workbench_base(settings, workbench_web)
+    effective_token = str(token or settings.get("workbench_token") or "").strip()
+    body: dict[str, Any] = {"name": name, "category": category,
+                            "domain": str(domain or "").strip()}
+    slug = str(slug or "").strip()
+    if slug:
+        body["slug"] = slug
+    payload = _json_request(base + "/api/v1/onboarding/course", payload=body,
+                            token=effective_token, timeout=timeout)
+    course = payload.get("course") if isinstance(payload.get("course"), dict) else {}
+    created_slug = str(course.get("slug") or slug or "").strip()
+    if not created_slug:
+        raise PushError("工作台没有返回新空间标识。")
+    return {
+        "ok": True,
+        "workbench_web": base,
+        "space": {
+            "slug": created_slug,
+            "name": str(course.get("name") or name),
+            "category": str(course.get("category") or category),
+            "category_label": SPACE_CATEGORY_LABELS.get(
+                str(course.get("category") or category), "通用"),
+        },
+        "warnings": payload.get("warnings") or [],
+    }
+
+
 def project_root() -> Path:
     return repo_root()

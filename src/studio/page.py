@@ -320,7 +320,7 @@ select{appearance:none;-webkit-appearance:none;padding-right:28px;cursor:pointer
       <div class="step-no">03</div>
       <div>
         <h2>生成与交付</h2>
-        <p class="sub">确认标题与课程标识；生成过程会实时显示四个阶段。</p>
+        <p class="sub">确认标题与目标空间；生成过程会实时显示四个阶段。</p>
       </div>
     </div>
     <div class="card-body">
@@ -344,13 +344,13 @@ select{appearance:none;-webkit-appearance:none;padding-right:28px;cursor:pointer
           </select>
         </div>
         <div class="field">
-          <label for="meta-course-slug">推送课程标识</label>
-          <input id="meta-course-slug" placeholder="例如 linear-algebra">
-          <span class="hint">小写字母 / 数字开头，可含 . _ -；推送时自动注册到工作台</span>
+          <label for="meta-course-slug">默认空间标识（可选）</label>
+          <input id="meta-course-slug" placeholder="例如 study-notes">
+          <span class="hint">推送时可在弹窗里选择已有空间或新建空间；这里只是默认值</span>
         </div>
         <div class="field">
-          <label for="meta-course-name">课程显示名（可选）</label>
-          <input id="meta-course-name" placeholder="例如：线性代数">
+          <label for="meta-course-name">默认空间名称（可选）</label>
+          <input id="meta-course-name" placeholder="例如：线性代数 / 旅行计划">
         </div>
         <div class="field">
           <label for="meta-section">节次（可选）</label>
@@ -426,8 +426,8 @@ select{appearance:none;-webkit-appearance:none;padding-right:28px;cursor:pointer
             <button class="btn ghost" id="again-btn">再生成一讲</button>
           </div>
           <p class="muted small" style="margin-top:10px">
-            推送会把 PDF、Markdown 与课程元数据写入工作台
-            <code>courses/&lt;slug&gt;/imports/</code>，并在工坊的「导入笔记」中展示。
+            推送会把 PDF、Markdown 与知识砖写入所选空间的
+            <code>imports/</code>，并在「空间与资料」的「导入笔记」中展示。
           </p>
         </div>
       </div>
@@ -440,19 +440,52 @@ select{appearance:none;-webkit-appearance:none;padding-right:28px;cursor:pointer
     <header><b>推送到学习工作台</b><span class="spacer"></span>
       <button class="btn ghost small" id="push-close">关闭</button></header>
     <div class="modal-body">
-      <div class="grid2">
-        <div class="field"><label for="push-slug">课程标识</label>
-          <input id="push-slug" placeholder="linear-algebra"></div>
-        <div class="field"><label for="push-name">课程显示名</label>
-          <input id="push-name" placeholder="线性代数"></div>
+      <div class="field">
+        <label for="push-space">目标空间</label>
+        <div style="display:flex;gap:8px;align-items:center">
+          <select id="push-space" style="flex:1"></select>
+          <button class="btn ghost small" id="push-space-refresh" type="button">刷新</button>
+        </div>
+        <span class="hint" id="push-space-hint">从工作台读取已有空间（生活 / 项目 / 学习）；也可新建。</span>
       </div>
-      <div class="field" style="margin-top:10px"><label for="push-gateway">HTTP 网关</label>
-        <input id="push-gateway" placeholder="http://localhost:8766"></div>
-      <div class="field" style="margin-top:10px"><label for="push-token">Bearer Token（如启用）</label>
-        <input id="push-token" type="password" autocomplete="off" placeholder="留空使用已保存值"></div>
+      <div id="push-new-space" hidden>
+        <div class="grid2">
+          <div class="field"><label for="push-new-name">新空间名称</label>
+            <input id="push-new-name" placeholder="例如：线性代数 / 旅行计划"></div>
+          <div class="field"><label for="push-new-slug">空间标识（可选）</label>
+            <input id="push-new-slug" placeholder="留空自动生成"></div>
+          <div class="field"><label for="push-new-category">分类</label>
+            <select id="push-new-category">
+              <option value="study">学习</option>
+              <option value="life">生活</option>
+              <option value="project">项目</option>
+              <option value="work">工作</option>
+              <option value="">通用</option>
+            </select></div>
+          <div class="field"><label for="push-new-domain">领域 / 标签（可选）</label>
+            <input id="push-new-domain" placeholder="数学 / 生活 / 项目…"></div>
+        </div>
+      </div>
+      <div id="push-manual" hidden>
+        <div class="grid2">
+          <div class="field"><label for="push-slug">空间标识</label>
+            <input id="push-slug" placeholder="study-notes"></div>
+          <div class="field"><label for="push-name">空间名称</label>
+            <input id="push-name" placeholder="例如：学习笔记"></div>
+        </div>
+        <span class="hint">手动模式：推送时若空间不存在会自动创建（分类为通用）。</span>
+      </div>
+      <div class="grid3" style="margin-top:10px">
+        <div class="field"><label for="push-gateway">HTTP 网关（8766）</label>
+          <input id="push-gateway" placeholder="http://localhost:8766"></div>
+        <div class="field"><label for="push-web">工作台界面（8765）</label>
+          <input id="push-web" placeholder="http://localhost:8765"></div>
+        <div class="field"><label for="push-token">Bearer Token（如启用）</label>
+          <input id="push-token" type="password" autocomplete="off" placeholder="留空使用已保存值"></div>
+      </div>
       <label class="muted small" style="display:flex;gap:6px;align-items:center;margin-top:12px">
         <input type="checkbox" id="push-remember" checked style="width:15px;height:15px;padding:0">
-        记住本次网关地址与课程标识
+        记住本次网关 / 界面地址、空间选择与 Token
       </label>
       <div id="push-result"></div>
     </div>
@@ -833,6 +866,7 @@ function showResult(job){
   $("#push-slug").value = $("#meta-course-slug").value || slugify(job.title, job.date);
   $("#push-name").value = $("#meta-course-name").value || job.title || "";
   $("#push-gateway").value = state.settings.workbench_url || "http://localhost:8766";
+  $("#push-web").value = state.settings.workbench_web || "http://localhost:8765";
   $("#push-token").value = "";
   box.scrollIntoView({behavior:"smooth", block:"start"});
   resetRunState();
@@ -868,11 +902,75 @@ $("#again-btn").onclick = ()=>{
   $("#start-btn").textContent = "开始生成笔记";
   window.scrollTo({top:0, behavior:"smooth"});
 };
+let PUSH_SPACES = [];
+function spaceCategoryText(category, label){
+  return label || ({life:"生活", project:"项目", work:"工作", study:"学习"}[category] || "通用");
+}
+function syncPushSpaceMode(){
+  const mode = $("#push-space").value;
+  $("#push-new-space").hidden = mode !== "__new";
+  $("#push-manual").hidden = mode !== "__manual";
+}
+function renderSpaceOptions(preferred){
+  const select = $("#push-space");
+  const options = PUSH_SPACES.map(space=>
+    `<option value="${esc(space.slug)}">${esc(space.name)} · ${esc(spaceCategoryText(space.category, space.category_label))}</option>`
+  ).join("");
+  select.innerHTML = options +
+    `<option value="__new">＋ 新建空间…</option>` +
+    `<option value="__manual">手动填写空间标识…</option>`;
+  if(preferred && PUSH_SPACES.some(space=>space.slug === preferred)){
+    select.value = preferred;
+  }else if(PUSH_SPACES.length){
+    select.value = PUSH_SPACES[0].slug;
+  }else{
+    select.value = "__new";
+  }
+  syncPushSpaceMode();
+}
+async function loadPushSpaces(){
+  if(!state.job) return;
+  const select = $("#push-space");
+  const hint = $("#push-space-hint");
+  select.disabled = true;
+  select.innerHTML = `<option value="__loading">正在读取工作台空间…</option>`;
+  try{
+    const web = $("#push-web").value.trim();
+    const data = await api(`/api/workbench/spaces?web=${encodeURIComponent(web)}`);
+    PUSH_SPACES = data.spaces || [];
+    renderSpaceOptions(state.settings.last_course_slug || "");
+    hint.textContent = PUSH_SPACES.length
+      ? `已读取 ${PUSH_SPACES.length} 个空间（含生活 / 项目 / 学习分类）；可选择或新建。`
+      : "工作台还没有空间；可直接新建一个。";
+  }catch(err){
+    PUSH_SPACES = [];
+    select.innerHTML = `<option value="__new">＋ 新建空间…</option>` +
+      `<option value="__manual">手动填写空间标识…</option>`;
+    select.value = "__manual";
+    syncPushSpaceMode();
+    hint.textContent = "读取空间失败：" + err.message +
+      "；可手动填写空间标识后直接推送。";
+  }finally{
+    select.disabled = false;
+  }
+}
 function openPush(){
   if(!state.job) return;
   $("#push-result").innerHTML = "";
+  const job = state.job;
+  $("#push-gateway").value = state.settings.workbench_url || "http://localhost:8766";
+  $("#push-web").value = state.settings.workbench_web || "http://localhost:8765";
+  $("#push-token").value = "";
+  $("#push-slug").value = $("#meta-course-slug").value || slugify(job.title, job.date);
+  $("#push-name").value = $("#meta-course-name").value || job.title || "";
+  $("#push-new-name").value = $("#meta-course-name").value || job.title || "";
+  $("#push-new-slug").value = $("#meta-course-slug").value || "";
+  $("#push-new-domain").value = $("#meta-domain").value || "";
   $("#push-mask").classList.add("open");
+  loadPushSpaces();
 }
+$("#push-space").onchange = syncPushSpaceMode;
+$("#push-space-refresh").onclick = ()=>loadPushSpaces();
 $("#push-btn").onclick = openPush;
 $("#push-close").onclick = $("#push-cancel").onclick = ()=>{
   $("#push-mask").classList.remove("open");
@@ -885,24 +983,65 @@ $("#push-submit").onclick = async ()=>{
   const btn = $("#push-submit");
   btn.disabled = true; btn.textContent = "推送中…";
   try{
+    const mode = $("#push-space").value;
+    const web = $("#push-web").value.trim();
+    const token = $("#push-token").value;
+    let slug = "", name = "", createdSpace = null;
+    if(mode === "__new"){
+      name = $("#push-new-name").value.trim();
+      if(!name) throw new Error("请填写新空间名称。");
+      const created = await postJson("/api/workbench/space", {
+        name,
+        slug: $("#push-new-slug").value.trim(),
+        category: $("#push-new-category").value,
+        domain: $("#push-new-domain").value.trim(),
+        web, token,
+      });
+      createdSpace = created.space || {};
+      slug = String(createdSpace.slug || "").trim();
+      name = String(createdSpace.name || name).trim();
+    }else if(mode === "__manual"){
+      slug = $("#push-slug").value.trim();
+      name = $("#push-name").value.trim();
+    }else{
+      const space = PUSH_SPACES.find(item=>item.slug === mode);
+      if(!space) throw new Error("请选择一个目标空间。");
+      slug = space.slug;
+      name = space.name;
+    }
+    if(!slug) throw new Error("缺少空间标识。");
     const data = await postJson(
       `/api/jobs/${encodeURIComponent(state.job.job_id)}/push`, {
-        course_slug: $("#push-slug").value.trim(),
-        course_name: $("#push-name").value.trim(),
+        course_slug: slug,
+        course_name: name,
         workbench_url: $("#push-gateway").value.trim(),
-        workbench_token: $("#push-token").value,
+        workbench_web: web,
+        workbench_token: token,
         remember: $("#push-remember").checked,
       });
     const imported = data.import || {};
     const files = (imported.files || []).length;
+    const createdLine = createdSpace
+      ? `已新建空间 <b>${esc(createdSpace.name || name)}</b> · ` : "";
     $("#push-result").innerHTML = `<div class="push-result">
-      已推送：import_id <b>${esc(imported.import_id || "")}</b> ·
-      课程 <b>${esc(imported.course_slug || "")}</b> · ${files} 个文件
-      ${data.workbench_web?` · <a href="${esc(data.workbench_web)}/#workshop"
-        target="_blank" rel="noreferrer">前往工坊查看</a>`:""}
+      ${createdLine}已推送：import_id <b>${esc(imported.import_id || "")}</b> ·
+      空间 <b>${esc(imported.course_slug || slug)}</b> · ${files} 个文件
+      ${data.workbench_web?` · <a href="${esc(data.workbench_web)}/#spaces"
+        target="_blank" rel="noreferrer">前往空间查看</a>`:""}
     </div>`;
+    if(createdSpace && !PUSH_SPACES.some(item=>item.slug === slug)){
+      PUSH_SPACES.push({
+        slug,
+        name: createdSpace.name || name,
+        category: createdSpace.category || "",
+        category_label: createdSpace.category_label || "通用",
+      });
+    }
     state.settings.workbench_url = $("#push-gateway").value.trim();
-    state.settings.has_workbench_token = !!$("#push-token").value;
+    state.settings.workbench_web = web;
+    state.settings.last_course_slug = slug;
+    state.settings.last_course_name = name;
+    if(token) state.settings.has_workbench_token = true;
     toast("推送成功");
   }catch(err){
     $("#push-result").innerHTML = `<div class="push-result" style="border-color:var(--red-line);
