@@ -244,7 +244,7 @@ select{appearance:none;-webkit-appearance:none;padding-right:28px;cursor:pointer
   </div>
   <div class="top-actions">
     <span class="svc" id="svc"><i></i>本地</span>
-    <a class="btn ghost small" id="workbench-link" href="http://localhost:8765/" target="_blank" rel="noreferrer">学习工作台</a>
+    <a class="btn ghost small" id="workbench-link" href="http://localhost:8765/" target="_blank" rel="noreferrer">外部工作台</a>
     <button class="btn ghost small" id="help-btn">三步说明</button>
   </div>
 </header>
@@ -254,12 +254,11 @@ select{appearance:none;-webkit-appearance:none;padding-right:28px;cursor:pointer
     <div style="min-width:0;flex:1">
       <h1>把一讲素材拖进来，三步生成可复习的讲义</h1>
       <p class="sub">音视频、课件 PDF/PPTX 与板书照片自动聚合成一个任务包；
-        本地离线处理，不上传任何素材。生成完成后可直接推送到学习工作台。</p>
+        本地离线处理，不上传任何素材。产物默认留在本机，也可选择推送到外部工作台空间。</p>
       <div class="badges">
         <span class="badge blue">离线媒体处理</span>
         <span class="badge violet">本机 CLI Agent</span>
         <span class="badge green">PDF 双出口</span>
-        <span class="badge">默认 localhost:8768</span>
       </div>
       <div class="steps">
         <span class="step-chip active" data-jump="step1"><b>1</b>拖拽投喂</span>
@@ -274,7 +273,7 @@ select{appearance:none;-webkit-appearance:none;padding-right:28px;cursor:pointer
       <div class="step-no">01</div>
       <div>
         <h2>拖拽投喂区</h2>
-        <p class="sub">单个或多个文件直接拖入；按文件名日期 / 修改时间自动聚合为一个课程任务包。</p>
+        <p class="sub">单个或多个文件直接拖入；按文件名日期 / 修改时间自动聚合为一个任务包。</p>
       </div>
       <div class="actions">
         <button class="btn ghost small" id="clear-files">全部清空</button>
@@ -359,14 +358,14 @@ select{appearance:none;-webkit-appearance:none;padding-right:28px;cursor:pointer
       </div>
 
       <details class="settings">
-        <summary>工作台连接设置（可选）</summary>
+        <summary>外部工作台连接设置（可选）</summary>
         <div class="grid3">
           <div class="field">
-            <label for="set-gateway">HTTP 网关（8766）</label>
+            <label for="set-gateway">外部工作台网关（8766）</label>
             <input id="set-gateway" placeholder="http://localhost:8766">
           </div>
           <div class="field">
-            <label for="set-web">工作台界面（8765）</label>
+            <label for="set-web">外部工作台界面（8765）</label>
             <input id="set-web" placeholder="http://localhost:8765">
           </div>
           <div class="field">
@@ -422,7 +421,7 @@ select{appearance:none;-webkit-appearance:none;padding-right:28px;cursor:pointer
           <div class="kv" id="result-kv"></div>
           <div class="actions">
             <button class="btn" id="open-folder">打开所在文件夹</button>
-            <button class="btn primary" id="push-btn">一键推送到学习工作台</button>
+            <button class="btn primary" id="push-btn">推送到外部空间</button>
             <button class="btn ghost" id="again-btn">再生成一讲</button>
           </div>
           <p class="muted small" style="margin-top:10px">
@@ -437,7 +436,7 @@ select{appearance:none;-webkit-appearance:none;padding-right:28px;cursor:pointer
 
 <div class="modal-mask" id="push-mask">
   <div class="modal">
-    <header><b>推送到学习工作台</b><span class="spacer"></span>
+    <header><b>推送到外部空间</b><span class="spacer"></span>
       <button class="btn ghost small" id="push-close">关闭</button></header>
     <div class="modal-body">
       <div class="field">
@@ -446,7 +445,7 @@ select{appearance:none;-webkit-appearance:none;padding-right:28px;cursor:pointer
           <select id="push-space" style="flex:1"></select>
           <button class="btn ghost small" id="push-space-refresh" type="button">刷新</button>
         </div>
-        <span class="hint" id="push-space-hint">从工作台读取已有空间（生活 / 项目 / 学习）；也可新建。</span>
+        <span class="hint" id="push-space-hint">从外部工作台读取已有空间（生活 / 项目 / 学习）；也可新建。</span>
       </div>
       <div id="push-new-space" hidden>
         <div class="grid2">
@@ -476,9 +475,9 @@ select{appearance:none;-webkit-appearance:none;padding-right:28px;cursor:pointer
         <span class="hint">手动模式：推送时若空间不存在会自动创建（分类为通用）。</span>
       </div>
       <div class="grid3" style="margin-top:10px">
-        <div class="field"><label for="push-gateway">HTTP 网关（8766）</label>
+        <div class="field"><label for="push-gateway">外部工作台网关（8766）</label>
           <input id="push-gateway" placeholder="http://localhost:8766"></div>
-        <div class="field"><label for="push-web">工作台界面（8765）</label>
+        <div class="field"><label for="push-web">外部工作台界面（8765）</label>
           <input id="push-web" placeholder="http://localhost:8765"></div>
         <div class="field"><label for="push-token">Bearer Token（如启用）</label>
           <input id="push-token" type="password" autocomplete="off" placeholder="留空使用已保存值"></div>
@@ -503,7 +502,7 @@ select{appearance:none;-webkit-appearance:none;padding-right:28px;cursor:pointer
     <div class="modal-body">
       <p><b>1. 拖拽投喂</b>：一讲一个任务包，音视频必选；同一天的 PDF/PPTX 与板书照片会自动归入同一包。</p>
       <p style="margin-top:8px"><b>2. 选择模板</b>：标准精讲 / 考前速成 / 习题复盘 / 快速大纲，随时可切换。</p>
-      <p style="margin-top:8px"><b>3. 生成交付</b>：四阶段进度完成后可内嵌预览 PDF，并选择「打开文件夹」或「推送工作台」。</p>
+      <p style="margin-top:8px"><b>3. 生成交付</b>：四阶段进度完成后可内嵌预览 PDF，并选择「打开文件夹」或「推送到外部空间」。</p>
       <p class="muted small" style="margin-top:12px">所有处理都在本机完成；媒体不会上传。若缺少 FFmpeg / Whisper / XeLaTeX，
         任务会给出阶段日志与降级说明。</p>
     </div>
@@ -855,7 +854,7 @@ function showResult(job){
   box.hidden = false;
   $("#result-sub").textContent = job.status === "warn"
     ? "文本产物已生成，但 PDF 编译未通过；可查看日志或补装 XeLaTeX 后重试。"
-    : "PDF 已在本地生成，可预览、打开文件夹或推送到学习工作台。";
+    : "PDF 已在本地生成，可预览、打开文件夹或推送到外部空间。";
   $("#pdf-frame").src = `/api/jobs/${encodeURIComponent(job.job_id)}/pdf`;
   const compile = (job.report && job.report.compile) || {};
   $("#result-kv").innerHTML = `
@@ -933,7 +932,7 @@ async function loadPushSpaces(){
   const select = $("#push-space");
   const hint = $("#push-space-hint");
   select.disabled = true;
-  select.innerHTML = `<option value="__loading">正在读取工作台空间…</option>`;
+  select.innerHTML = `<option value="__loading">正在读取外部工作台空间…</option>`;
   try{
     const web = $("#push-web").value.trim();
     const data = await api(`/api/workbench/spaces?web=${encodeURIComponent(web)}`);
@@ -941,7 +940,7 @@ async function loadPushSpaces(){
     renderSpaceOptions(state.settings.last_course_slug || "");
     hint.textContent = PUSH_SPACES.length
       ? `已读取 ${PUSH_SPACES.length} 个空间（含生活 / 项目 / 学习分类）；可选择或新建。`
-      : "工作台还没有空间；可直接新建一个。";
+      : "外部工作台还没有空间；可直接新建一个。";
   }catch(err){
     PUSH_SPACES = [];
     select.innerHTML = `<option value="__new">＋ 新建空间…</option>` +

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""把 Note Studio 产物打包推送到学习工作台网关（/api/v1/import/bundle）。"""
+"""把 Note Studio 产物打包推送到外部工作台网关（/api/v1/import/bundle）。"""
 from __future__ import annotations
 
 import base64

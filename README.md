@@ -1,12 +1,11 @@
 # local-study-core · 多模态笔记生产引擎
 
 把录播视频、纯音频、课件 PDF/PPTX 与板书照片，在本机**离线编译**为结构化
-Markdown / LaTeX / PDF 讲义、课后任务清单与稳定的交接清单；原始媒体不上传、不联网。
-生成完成后，可以在内置的 Note Studio 里直接选择或新建工作台的生活 / 项目 / 工作 /
-学习空间，一键把讲义与资料推送到对应空间。
+Markdown / LaTeX / PDF 讲义、课后任务清单与稳定的交接清单；原始媒体不上传、不联网，
+产物默认留在本机。内置 Note Studio 图形入口，拖拽即用。
 
 > 一句话：它不只是语音转写，而是把一讲的多模态素材整理成可阅读、可编译、可交接的
-> 笔记，并把成品顺手送进你的个人工作台。
+> 笔记，全程本地离线完成。
 
 > **复制即用提示词（推荐给普通用户）**
 >
@@ -73,7 +72,7 @@ python -m src.export compendium --prefix <prefix>  # 跨讲合订本
 素材目录规范见 [docs/inbox-contract.md](docs/inbox-contract.md)；
 详细命令、配置与产物布局见第 5 节。
 
-### Note Studio 图形工作台（零门槛入口）
+### Note Studio 图形界面（零门槛入口）
 
 不想碰命令行时，用内置的 **Note Studio**：双击桌面快捷方式，或运行
 `pythonw app_launcher.py`，会以 Edge/Chrome 的 App 模式打开
@@ -87,8 +86,7 @@ python -m src.export compendium --prefix <prefix>  # 跨讲合订本
    快速大纲纪要版；模板只改变写作结构，公式、来源分层与自测题等硬约束不变。
 3. **生成与交付**：点击开始后展示四阶段进度（音视频提取 → 关键帧/板书 OCR →
    AI 结构化编写 → LaTeX/PDF 编译），完成后左右分栏预览 PDF，并提供
-   **打开所在文件夹** 与 **一键推送到工作台** 两个出口。推送弹窗里可以直接选择
-   已有空间，或新建生活 / 项目 / 工作 / 学习分类空间后再推。
+   **打开所在文件夹** 与可选的 **推送到外部空间** 两个出口。
 
 桌面快捷方式（含自定义图标）：
 
@@ -98,37 +96,20 @@ python app_launcher.py --check            # 检查 localhost:8768 是否健康
 python -m src.studio --port 8768          # 仅启动 Web 服务（调试）
 ```
 
-端口约定（全部只监听 localhost）：
-
-| 端口 | 服务 | 说明 |
-| --- | --- | --- |
-| 8765 | `local-study-workbench` Web | 个人事务与空间工作台（三基础标签 + 插件动态标签） |
-| 8766 | `local-study-workbench` Gateway | 指令接口 + 标准导入接口 |
-| 8768 | `local-study-core` Note Studio | 拖拽式笔记生成与推送 |
+Note Studio 默认在本机 `localhost:8768` 提供服务，仅监听本机，不提供局域网监听开关。
 
 Note Studio 本地 API 摘要：
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
 | GET | `/api/health` | 健康检查（`service=note-studio`） |
-| GET | `/api/config` | 模板目录、设置与工作台地址 |
+| GET | `/api/config` | 模板目录与本地设置 |
 | POST | `/api/plan` | 按文件名/时间聚合任务包 |
 | POST | `/api/upload?session_id=&name=` | 原始字节上传到 `inbox/<id>/` |
 | POST | `/api/jobs` | 创建生成任务（模板 + 元数据） |
 | GET | `/api/jobs/<id>` | 四阶段状态、日志尾部与产物 |
 | GET | `/api/jobs/<id>/pdf` | 内嵌 PDF（支持 Range） |
 | POST | `/api/jobs/<id>/open-folder` | 打开产物文件夹 |
-| GET | `/api/workbench/spaces` | 读取工作台空间列表（含生活 / 项目 / 工作 / 学习分类） |
-| POST | `/api/workbench/space` | 在工作台新建空间（名称 / 分类 / 可选标识） |
-| POST | `/api/jobs/<id>/push` | 推送到工作台 `localhost:8766` |
-
-推送使用工作台的标准插件契约
-`POST http://localhost:8766/api/v1/import/bundle`，写入所选空间的
-`courses/<slug>/imports/<import_id>/`（PDF、Markdown、知识砖与元数据）。
-推送弹窗会从 8765 读取已有空间（含生活 / 项目 / 工作 / 学习分类），可直接选择，
-也可新建分类空间后一键推送；导入后在工作台「空间与资料」的「导入笔记」中查看，
-并可从空间卡片反向唤起 Note Studio。Note Studio 页面上的推送按钮文案是
-「一键推送到学习工作台」，目标工作台本身是通用的个人事务与空间底座。
 
 ### 项目边界（坦诚说明）
 
@@ -296,7 +277,7 @@ python -m src.synthesize run inbox/<session_id> --work-root work --output-root o
 python -m src.export run inbox/<session_id> --work-root work --output-root output --json
 python -m src.archive run inbox/<session_id> --work-root work --output-root output --json
 
-# 6) 图形工作台与桌面快捷方式
+# 6) 图形界面与桌面快捷方式
 python -m src.studio --port 8768          # 仅启动 Note Studio Web
 python app_launcher.py --no-browser       # 启动器调试（有控制台）
 python app_launcher.py --check            # 健康检查
@@ -367,6 +348,12 @@ python tools/check_privacy.py --list   # 只看会检查哪些类别（值一律
 - 输入素材的版权、课堂录制许可与其中涉及的个人信息，由使用者自行取得授权并承担全部责任。
 - 请勿将任何未脱敏的课堂内容、个人信息或平台凭据提交到公开仓库。
 - 本仓库不提供任何破解、绕过平台限制或批量抓取能力；工具输出仅供个人学习参考。
+
+## 与外部工作台的衔接（可选）
+
+编译产物默认只保存在本机 `output/`。如果你的机器上还装有独立的外部工作台
+（例如 `local-study-workbench`），可在 Note Studio 的导出阶段把 PDF、Markdown
+推送到其空间；发现规则、连接设置与导入契约统一见该仓库的 README。
 
 ---
 
