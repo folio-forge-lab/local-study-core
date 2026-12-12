@@ -1,7 +1,12 @@
-# local-study-core
+# local-study-core · 多模态笔记生产引擎
 
-把本地课程音视频与课件 PDF **离线精编**为可编译的 LaTeX/PDF 结构化讲义与课后任务清单；
-原始音视频不上传、不联网。
+把录播视频、纯音频、课件 PDF/PPTX 与板书照片，在本机**离线编译**为结构化
+Markdown / LaTeX / PDF 讲义、课后任务清单与稳定的交接清单；原始媒体不上传、不联网。
+生成完成后，可以在内置的 Note Studio 里直接选择或新建工作台的生活 / 项目 / 工作 /
+学习空间，一键把讲义与资料推送到对应空间。
+
+> 一句话：它不只是语音转写，而是把一讲的多模态素材整理成可阅读、可编译、可交接的
+> 笔记，并把成品顺手送进你的个人工作台。
 
 > **复制即用提示词（推荐给普通用户）**
 >
@@ -25,12 +30,14 @@
 ### 这是什么
 
 一句话：把 `inbox/` 里的一讲素材，在本机加工成 `output/` 下的 Markdown / LaTeX / PDF
-讲义、`tasks.json` 课后任务清单和 `session_manifest.json` 归档清单。
+讲义、`tasks.json` 课后任务清单和 `session_manifest.json` 归档清单。命令行入口以
+`inbox/` 契约为主；Note Studio 还支持直接把课件 PDF/PPTX 与板书照片一起拖进来，
+按同一天自动聚合成一个任务包。
 
 ### 输入 → 输出
 
 ```text
-inbox/<session_id>/                 视频或纯音频 + docs/*.pdf + meta.json
+inbox/<session_id>/                 视频/纯音频 + 课件（Studio 也收 PPTX/照片） + meta.json
       │  （媒体处理全程本地离线）
       ▼
 output/<prefix>/<session_id>/
@@ -74,13 +81,14 @@ python -m src.export compendium --prefix <prefix>  # 跨讲合订本
 
 三步操作：
 
-1. **拖拽投喂**：把一讲的音视频、课件 PDF/PPTX、板书照片一起拖入；
+1. **拖拽投喂**：把一讲的录播视频或纯音频、课件 PDF/PPTX、板书照片一起拖入；
    按文件名日期 / 修改时间自动聚合成一个任务包，多天自动拆分。
 2. **选择模板**：标准精讲全量版 / 考前速成 CheatSheet / 习题课复盘版 /
    快速大纲纪要版；模板只改变写作结构，公式、来源分层与自测题等硬约束不变。
 3. **生成与交付**：点击开始后展示四阶段进度（音视频提取 → 关键帧/板书 OCR →
    AI 结构化编写 → LaTeX/PDF 编译），完成后左右分栏预览 PDF，并提供
-   **打开所在文件夹** 与 **一键推送到学习工作台** 两个出口。
+   **打开所在文件夹** 与 **一键推送到工作台** 两个出口。推送弹窗里可以直接选择
+   已有空间，或新建生活 / 项目 / 工作 / 学习分类空间后再推。
 
 桌面快捷方式（含自定义图标）：
 
@@ -94,7 +102,7 @@ python -m src.studio --port 8768          # 仅启动 Web 服务（调试）
 
 | 端口 | 服务 | 说明 |
 | --- | --- | --- |
-| 8765 | `local-study-workbench` Web | 五标签页学习工作台 |
+| 8765 | `local-study-workbench` Web | 个人事务与空间工作台（三基础标签 + 插件动态标签） |
 | 8766 | `local-study-workbench` Gateway | 指令接口 + 标准导入接口 |
 | 8768 | `local-study-core` Note Studio | 拖拽式笔记生成与推送 |
 
@@ -110,16 +118,17 @@ Note Studio 本地 API 摘要：
 | GET | `/api/jobs/<id>` | 四阶段状态、日志尾部与产物 |
 | GET | `/api/jobs/<id>/pdf` | 内嵌 PDF（支持 Range） |
 | POST | `/api/jobs/<id>/open-folder` | 打开产物文件夹 |
-| GET | `/api/workbench/spaces` | 读取工作台空间列表（含生活 / 项目 / 学习分类） |
+| GET | `/api/workbench/spaces` | 读取工作台空间列表（含生活 / 项目 / 工作 / 学习分类） |
 | POST | `/api/workbench/space` | 在工作台新建空间（名称 / 分类 / 可选标识） |
 | POST | `/api/jobs/<id>/push` | 推送到工作台 `localhost:8766` |
 
 推送使用工作台的标准插件契约
 `POST http://localhost:8766/api/v1/import/bundle`，写入所选空间的
 `courses/<slug>/imports/<import_id>/`（PDF、Markdown、知识砖与元数据）。
-推送弹窗会从 8765 读取已有空间（含生活 / 项目 / 学习分类），可直接选择，
-也可新建空间后一键推送；导入后在工作台「空间与资料」的「导入笔记」中查看，
-并可从空间卡片反向唤起 Note Studio。
+推送弹窗会从 8765 读取已有空间（含生活 / 项目 / 工作 / 学习分类），可直接选择，
+也可新建分类空间后一键推送；导入后在工作台「空间与资料」的「导入笔记」中查看，
+并可从空间卡片反向唤起 Note Studio。Note Studio 页面上的推送按钮文案是
+「一键推送到学习工作台」，目标工作台本身是通用的个人事务与空间底座。
 
 ### 项目边界（坦诚说明）
 
