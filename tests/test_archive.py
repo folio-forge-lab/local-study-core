@@ -22,7 +22,8 @@ def _setup(root: Path, quarantine: bool = False) -> tuple[Path, Path, Path, dict
     (out / "PDF").mkdir(parents=True)
     (session / "meta.json").write_text(json.dumps({
         "session_id": "arc_demo", "title": "示例主题", "lecture_date": "2026-03-02",
-        "section": "3-4", "domain": "math", "notes_prefix": "LA",
+        "section": "3-4", "domain": "math", "semester": "2026-2027-fall",
+        "notes_prefix": "LA",
     }, ensure_ascii=False), encoding="utf-8")
     (session / "lecture.wav").write_bytes(b"demo-audio")
     (out / "note.md").write_text("# 笔记\n", encoding="utf-8")
@@ -60,6 +61,7 @@ class ArchiveTests(unittest.TestCase):
             manifest = json.loads((out / "session_manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["schema_version"], "1.0")
             self.assertEqual(manifest["session"]["session_id"], "arc_demo")
+            self.assertEqual(manifest["session"]["semester"], "2026-2027-fall")
             self.assertEqual(manifest["compile"]["status"], "ok")
             self.assertEqual(manifest["tasks"]["count"], 1)
             self.assertEqual(manifest["tasks"]["categories"]["homework"], 1)

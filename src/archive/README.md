@@ -38,6 +38,7 @@ output/<prefix>/<session_id>/
     "lecture_date": "2026-03-02",
     "section": "3-4",
     "domain": "math",
+    "semester": "2026-2027-fall",
     "notes_prefix": "LA",
     "media_kind": "video"
   },
@@ -81,7 +82,7 @@ output/<prefix>/<session_id>/
 | --- | --- |
 | `schema_version` | 清单结构版本；目前 `1.0` |
 | `pipeline_version` | 本项目版本；v0.1 |
-| `session.*` | 会话元数据，全部来自 `meta.json`，缺失写空串 |
+| `session.*` | 会话元数据，全部来自 `meta.json`，缺失写空串；`session.semester` 为可选学期标识，原样透传 |
 | `source.sha256` | 原始媒体内容指纹；幂等与去重依据 |
 | `source.archive_path` | 仓库相对路径或 `<session>/_archive/...`；未隔离时为空串 |
 | `artifacts.*` | 关键产物指针；缺失产物为 `null` |

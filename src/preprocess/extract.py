@@ -34,6 +34,12 @@ def load_meta(session_dir: Path) -> dict[str, Any]:
         raise PreprocessError(f"meta.json 无法解析：{exc}") from exc
     if not isinstance(data, dict):
         raise PreprocessError("meta.json 根节点必须是对象。")
+    semester = data.get("semester")
+    if semester is not None and not isinstance(semester, str):
+        raise PreprocessError(
+            "meta.semester 必须是字符串（例如 2026-2027-fall）。")
+    if isinstance(semester, str):
+        data["semester"] = semester.strip()
     return data
 
 

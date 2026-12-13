@@ -16,7 +16,7 @@ from ..common.hashing import sha256_file
 from ..common.locking import FileLock
 from ..context.bundle import build_context
 from ..export.run import export_session
-from ..preprocess.extract import extract_session
+from ..preprocess.extract import extract_session, load_meta
 from ..preprocess.params import AUDIO_SUFFIXES, VIDEO_SUFFIXES
 from ..synthesize.naming import sanitize
 from ..synthesize.run import synthesize_session
@@ -63,7 +63,7 @@ def run_session(session_dir: str | Path, cfg: Mapping[str, Any] | None = None, *
     work_base = resolve_path(work_root) if work_root else \
         resolve_path(get(cfg, "preprocess.work_root", "work"))
     output_base = resolve_path(output_root) if output_root else resolve_path("output")
-    meta = _read_json(session / "meta.json")
+    meta = load_meta(session)
     prefix = prefix_for(meta)
     work = work_base / session.name
     output = output_base / prefix / session.name

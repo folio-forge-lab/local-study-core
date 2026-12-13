@@ -54,6 +54,7 @@ inbox/<session_id>/
   "lecture_date": "2026-03-05",
   "section": "第3-4节",
   "domain": "math",
+  "semester": "2026-2027-fall",
   "notes_prefix": "LA",
   "audio_only": false,
   "language": "zh",
@@ -70,6 +71,7 @@ inbox/<session_id>/
 | `lecture_date` | string | 从文件名 / 文件修改时间推断 | `YYYY-MM-DD`；用于命名与清单 |
 | `section` | string | 空 | 节次，如 `第3-4节`；无节次信息时留空 |
 | `domain` | string | `"general"` | 学科插件：`math` / `physics` / `cs` / `humanities` / `general` |
+| `semester` | string | 空 | 可选学期标识（如 `2026-2027-fall`）；原样透传到 `session_manifest.json`，供下游工作台路由到学期空间 |
 | `notes_prefix` | string | `notes` | 笔记文件名前缀（建议 ≤ 8 个 ASCII 字符） |
 | `audio_only` | bool | 按扩展名自动判断 | 显式强制纯音频链路 |
 | `language` | string | `"zh"` | ASR 主语言提示 |

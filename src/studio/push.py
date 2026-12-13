@@ -109,11 +109,17 @@ def build_bundle(paths: StudioPaths, state: Mapping[str, Any], *,
         except (OSError, json.JSONDecodeError):
             bricks = None
 
+    manifest_session = (manifest.get("session")
+                        if isinstance(manifest.get("session"), dict) else {})
+    semester = str(meta.get("semester")
+                   or manifest_session.get("semester")
+                   or state.get("semester") or "").strip()
     session = {
         "session_id": session_id,
         "title": str(state.get("title") or meta.get("title") or stem),
         "lecture_date": str(state.get("date") or meta.get("lecture_date") or ""),
         "section": str(meta.get("section") or ""),
+        "semester": semester,
     }
     notes = {
         "markdown": _read_optional(markdown_path),
@@ -129,6 +135,7 @@ def build_bundle(paths: StudioPaths, state: Mapping[str, Any], *,
             "slug": slug,
             "display_name": str(course_name or session["title"] or slug),
             "domain": str(meta.get("domain") or state.get("domain") or ""),
+            "semester": semester,
         },
         "session": session,
         "notes": notes,

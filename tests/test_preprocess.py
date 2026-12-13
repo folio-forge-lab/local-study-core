@@ -13,6 +13,7 @@ import numpy as np
 
 from src.common.config import DEFAULTS, deep_merge
 from src.preprocess import PreprocessError, extract_session
+from src.preprocess.extract import load_meta
 from src.preprocess.frames import is_periodic_duplicate
 from src.preprocess.params import from_config
 from src.preprocess.transcribe import (
@@ -51,6 +52,22 @@ def _fake_transcribe(src, out_dir, cfg, params, warnings):
         "duration_covered_sec": 1.0,
     }
     return segments, metadata
+
+
+class MetaTests(unittest.TestCase):
+    def test_semester_is_optional_string(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            session = Path(tmp)
+            self.assertEqual(load_meta(session), {})
+            (session / "meta.json").write_text(json.dumps({
+                "title": "示例", "semester": " 2026-2027-fall ",
+            }, ensure_ascii=False), encoding="utf-8")
+            self.assertEqual(load_meta(session)["semester"], "2026-2027-fall")
+            (session / "meta.json").write_text(json.dumps({
+                "semester": 2026,
+            }), encoding="utf-8")
+            with self.assertRaises(PreprocessError):
+                load_meta(session)
 
 
 class ParamTests(unittest.TestCase):
