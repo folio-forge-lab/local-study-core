@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import struct
 import sys
@@ -10,8 +11,10 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import patch
 from urllib.parse import quote
 from pathlib import Path
 
@@ -24,7 +27,13 @@ from src.common.config import load_config  # noqa: E402
 from src.studio.config import StudioPaths, save_settings  # noqa: E402
 from src.studio.grouping import group_files  # noqa: E402
 from src.studio.jobs import JobManager  # noqa: E402
-from src.studio.push import build_bundle, default_course_slug  # noqa: E402
+from src.studio import push as push_mod  # noqa: E402
+from src.studio.push import (  # noqa: E402
+    PushError,
+    build_bundle,
+    default_course_slug,
+    push_bundle,
+)
 from src.studio.server import create_studio_server  # noqa: E402
 from src.studio.templates import get_template  # noqa: E402
 from src.synthesize.prompt_builder import build_prompt  # noqa: E402
@@ -428,6 +437,191 @@ class StudioServerTests(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as ctx:
             self._get("/api/jobs/not-exist")
         self.assertEqual(ctx.exception.code, 404)
+
+
+class _FakeHTTPResponse:
+    def __init__(self, body: bytes) -> None:
+        self._body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self) -> bytes:
+        return self._body
+
+
+class PushContractTests(unittest.TestCase):
+    """工作台导入契约：错误文本解析、文本字符上限与整包字节预检。"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.paths = StudioPaths.from_root(self.root).ensure()
+        self.session_id = "2026-03-05_session"
+        self.session = self.paths.inbox / self.session_id
+        self.session.mkdir(parents=True)
+        self.output = self.paths.output / "notes" / self.session_id
+        self.output.mkdir(parents=True)
+        (self.output / "PDF").mkdir(parents=True)
+        self.markdown_path = self.output / "NOTES_2026-03-05_lecture.md"
+        self.markdown_path.write_text("# 讲义\n", encoding="utf-8")
+        self.tex_path = self.output / "NOTES_2026-03-05_lecture.tex"
+        self.tex_path.write_text("% TeX\n", encoding="utf-8")
+        self.pdf_path = self.output / "PDF" / "NOTES_2026-03-05_lecture.pdf"
+        self.pdf_path.write_bytes(PDF_BYTES)
+        self.state = {
+            "session_id": self.session_id,
+            "session_dir": str(self.session),
+            "output_dir": str(self.output),
+            "pdf_path": str(self.pdf_path),
+            "title": "演示第 3 讲",
+            "date": "2026-03-05",
+            "domain": "math",
+        }
+        self.settings = {"workbench_url": "http://localhost:1"}
+        self.bundle = {
+            "schema_version": "1.0",
+            "course": {"slug": "demo-course"},
+            "notes": {"markdown": "# 讲义\n", "tex": "% TeX\n"},
+        }
+
+    def _http_error(self, body, code=400, content_type="application/json"):
+        raw = body if isinstance(body, bytes) else json.dumps(
+            body, ensure_ascii=False).encode("utf-8")
+        headers = {"Content-Type": content_type}
+        return urllib.error.HTTPError(
+            "http://localhost:1/api/v1/import/bundle", code,
+            "Bad Request", headers, io.BytesIO(raw))
+
+    def test_limits_match_workbench_contract(self) -> None:
+        self.assertEqual(push_mod.MAX_PDF_BYTES, 83_886_080)
+        self.assertEqual(push_mod.MAX_TEXT_CHARS, 5_242_880)
+        self.assertEqual(push_mod.MAX_IMPORT_BYTES, 128_625_322)
+
+    def test_http_400_string_error_is_parsed_without_attribute_error(self):
+        error = self._http_error({"ok": False, "error": "请求体为空或过大"})
+        with patch.object(push_mod.urllib.request, "urlopen",
+                          side_effect=error):
+            with self.assertRaises(PushError) as ctx:
+                push_bundle(self.bundle, self.settings)
+        message = str(ctx.exception)
+        self.assertIn("HTTP 400", message)
+        self.assertIn("请求体为空或过大", message)
+
+    def test_http_400_dict_error_message_code_and_other_structures(self):
+        cases = [
+            ({"ok": False, "error": {"code": "import_invalid",
+                                     "message": "课程标识非法"}},
+             ["课程标识非法"]),
+            ({"ok": False, "error": {"code": "bundle_conflict"}},
+             ["bundle_conflict"]),
+            ({"ok": False, "error": ["bad", "payload"]},
+             ["bad"]),
+            ({"ok": False, "error": 42}, ["42"]),
+            (b"null", ["HTTP 400"]),
+        ]
+        for body, expected in cases:
+            with self.subTest(body=body):
+                error = self._http_error(body)
+                with patch.object(push_mod.urllib.request, "urlopen",
+                                  side_effect=error):
+                    with self.assertRaises(PushError) as ctx:
+                        push_bundle(self.bundle, self.settings)
+                message = str(ctx.exception)
+                self.assertIn("HTTP 400", message)
+                for text in expected:
+                    self.assertIn(text, message)
+
+    def test_non_json_http_error_and_success_response_shapes(self):
+        error = self._http_error(b"<html>gateway exploded</html>", code=502,
+                                 content_type="text/html")
+        with patch.object(push_mod.urllib.request, "urlopen",
+                          side_effect=error):
+            with self.assertRaises(PushError) as ctx:
+                push_bundle(self.bundle, self.settings)
+        self.assertIn("HTTP 502", str(ctx.exception))
+        self.assertIn("gateway exploded", str(ctx.exception))
+
+        with patch.object(push_mod.urllib.request, "urlopen",
+                          return_value=_FakeHTTPResponse(b"not-json")):
+            with self.assertRaises(PushError) as ctx:
+                push_bundle(self.bundle, self.settings)
+        self.assertIn("非 JSON", str(ctx.exception))
+
+        with patch.object(push_mod.urllib.request, "urlopen",
+                          return_value=_FakeHTTPResponse(b'["ok"]')):
+            with self.assertRaises(PushError) as ctx:
+                push_bundle(self.bundle, self.settings)
+        self.assertIn("格式不正确", str(ctx.exception))
+
+        with patch.object(
+                push_mod.urllib.request, "urlopen",
+                return_value=_FakeHTTPResponse(json.dumps(
+                    {"ok": False, "error": "字符串型成功体错误"},
+                    ensure_ascii=False).encode("utf-8"))):
+            with self.assertRaises(PushError) as ctx:
+                push_bundle(self.bundle, self.settings)
+        self.assertIn("字符串型成功体错误", str(ctx.exception))
+
+    def test_workbench_web_json_request_handles_string_error(self):
+        error = self._http_error({"ok": False, "error": "界面错误文本"},
+                                 code=400)
+        with patch.object(push_mod.urllib.request, "urlopen",
+                          side_effect=error):
+            with self.assertRaises(PushError) as ctx:
+                push_mod._json_request("http://localhost:1/api/spaces")
+        self.assertIn("界面错误文本", str(ctx.exception))
+
+    def test_build_bundle_rejects_ascii_text_over_5242881_chars(self):
+        self.markdown_path.write_text("A" * 5_242_881, encoding="ascii")
+        with self.assertRaises(PushError) as ctx:
+            build_bundle(self.paths, self.state, course_slug="demo-course")
+        message = str(ctx.exception)
+        self.assertIn("notes.markdown 超过长度上限（5242880 字符）", message)
+
+        self.markdown_path.write_text("# 讲义\n", encoding="utf-8")
+        self.tex_path.write_text("B" * 5_242_881, encoding="ascii")
+        with self.assertRaises(PushError) as ctx:
+            build_bundle(self.paths, self.state, course_slug="demo-course")
+        self.assertIn("notes.tex 超过长度上限（5242880 字符）",
+                      str(ctx.exception))
+
+    def test_push_bundle_rejects_overlong_text_before_network(self):
+        for field in ("markdown", "tex"):
+            with self.subTest(field=field):
+                bundle = json.loads(json.dumps(self.bundle))
+                bundle["notes"][field] = "A" * 5_242_881
+                with patch.object(push_mod.urllib.request, "urlopen",
+                                  side_effect=AssertionError("不应访问网络")):
+                    with self.assertRaises(PushError) as ctx:
+                        push_bundle(bundle, self.settings)
+                message = str(ctx.exception)
+                self.assertIn(f"notes.{field} 超过长度上限（5242880 字符）",
+                              message)
+
+    def test_total_body_size_preflight_uses_mocked_small_limit(self):
+        small = {"schema_version": "1.0", "course": {"slug": "demo-course"},
+                 "notes": {"markdown": "# 小讲义\n"}}
+        body_size = len(json.dumps(small, ensure_ascii=False).encode("utf-8"))
+        limit = max(1, body_size - 1)
+        with patch.object(push_mod, "MAX_IMPORT_BYTES", limit), \
+                patch.object(push_mod.urllib.request, "urlopen",
+                             side_effect=AssertionError("不应访问网络")):
+            with self.assertRaises(PushError) as ctx:
+                push_bundle(small, self.settings)
+        message = str(ctx.exception)
+        self.assertIn("估算", message)
+        self.assertIn(str(body_size), message)
+        self.assertIn(f"上限 {limit} 字节", message)
+
+        with patch.object(push_mod, "MAX_IMPORT_BYTES", 64):
+            with self.assertRaises(PushError) as ctx:
+                build_bundle(self.paths, self.state, course_slug="demo-course")
+        self.assertIn("上限 64 字节", str(ctx.exception))
 
 
 if __name__ == "__main__":

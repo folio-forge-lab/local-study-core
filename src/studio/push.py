@@ -15,10 +15,61 @@ from .config import StudioPaths, load_settings
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 MAX_PDF_BYTES = 80 * 1024 * 1024
+MAX_IMPORT_BYTES = int(MAX_PDF_BYTES * 4 / 3) + 16 * 1024 * 1024
+MAX_TEXT_CHARS = 5 * 1024 * 1024
 
 
 class PushError(RuntimeError):
     pass
+
+
+def _error_text(payload: Any, *, fallback: str = "",
+                status: int | None = None) -> str:
+    """安全提取工作台错误文本：兼容 dict(message/code)、str 与其他结构。"""
+    error = payload.get("error") if isinstance(payload, Mapping) else None
+    if isinstance(error, Mapping):
+        for key in ("message", "code"):
+            value = error.get(key)
+            if value is not None and str(value).strip():
+                return str(value).strip()[:300]
+    elif isinstance(error, str):
+        if error.strip():
+            return error.strip()[:300]
+    elif error is not None:
+        text = str(error).strip()
+        if text:
+            return text[:300]
+    if isinstance(payload, Mapping):
+        for key in ("message", "detail"):
+            value = payload.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()[:300]
+    elif payload is not None:
+        text = str(payload).strip()
+        if text and text.lower() not in ("none", "null"):
+            return text[:300]
+    fallback = str(fallback or "").strip()
+    if fallback:
+        return fallback[:300]
+    return f"HTTP {status}" if status is not None else "未知错误"
+
+
+def _preflight_bundle(bundle: Mapping[str, Any]) -> bytes:
+    """发送前按 workbench 契约校验文本字符数与整包 JSON 字节数。"""
+    notes = bundle.get("notes") if isinstance(bundle, Mapping) else None
+    if isinstance(notes, Mapping):
+        for field in ("markdown", "tex"):
+            length = len(str(notes.get(field) or ""))
+            if length > MAX_TEXT_CHARS:
+                raise PushError(
+                    f"notes.{field} 超过长度上限（{MAX_TEXT_CHARS} 字符），"
+                    "无法推送。")
+    body = json.dumps(bundle, ensure_ascii=False).encode("utf-8")
+    if len(body) > MAX_IMPORT_BYTES:
+        raise PushError(
+            f"导入包超过网关请求体上限（估算 {len(body)} 字节，上限 "
+            f"{MAX_IMPORT_BYTES} 字节），无法推送。")
+    return body
 
 
 def default_course_slug(title: str, date: str) -> str:
@@ -149,6 +200,7 @@ def build_bundle(paths: StudioPaths, state: Mapping[str, Any], *,
     }
     if bricks:
         bundle["bricks"] = bricks
+    _preflight_bundle(bundle)
     return bundle
 
 
@@ -159,7 +211,7 @@ def push_bundle(bundle: Mapping[str, Any], settings: Mapping[str, Any], *,
     if not re.match(r"^https?://", base, re.I):
         raise PushError("工作台地址必须以 http:// 或 https:// 开头。")
     url = base.rstrip("/") + "/api/v1/import/bundle"
-    body = json.dumps(bundle, ensure_ascii=False).encode("utf-8")
+    body = _preflight_bundle(bundle)
     headers = {"Content-Type": "application/json"}
     effective_token = str(token or settings.get("workbench_token") or "").strip()
     if effective_token:
@@ -170,22 +222,25 @@ def push_bundle(bundle: Mapping[str, Any], settings: Mapping[str, Any], *,
         with urllib.request.urlopen(request, timeout=timeout) as response:
             raw = response.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
+        detail = exc.read().decode("utf-8", errors="replace").strip()
+        fallback = f"HTTP {exc.code}"
         try:
             payload = json.loads(detail)
-            message = (payload.get("error") or {}).get("message") or detail
-        except json.JSONDecodeError:
-            message = detail[:300]
+        except (json.JSONDecodeError, TypeError, ValueError):
+            message = detail[:300] if detail else fallback
+        else:
+            message = _error_text(payload, fallback=fallback, status=exc.code)
         raise PushError(f"工作台拒绝导入（HTTP {exc.code}）：{message}") from None
     except urllib.error.URLError as exc:
         raise PushError(f"无法连接工作台网关：{exc.reason}") from None
     try:
         payload = json.loads(raw)
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, TypeError, ValueError):
         raise PushError("工作台返回了非 JSON 响应。") from None
+    if not isinstance(payload, dict):
+        raise PushError("工作台返回了格式不正确的 JSON 响应。")
     if not payload.get("ok"):
-        error = payload.get("error")
-        message = error.get("message") if isinstance(error, dict) else str(error)
+        message = _error_text(payload, fallback="未知错误")
         raise PushError(f"工作台导入失败：{message}")
     return payload
 
@@ -225,24 +280,25 @@ def _json_request(url: str, *, payload: Mapping[str, Any] | None = None,
         with urllib.request.urlopen(request, timeout=timeout) as response:
             raw = response.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
+        detail = exc.read().decode("utf-8", errors="replace").strip()
+        fallback = f"HTTP {exc.code}"
         try:
             parsed = json.loads(detail)
-            message = (parsed.get("error") or {}).get("message") or detail
-        except (json.JSONDecodeError, AttributeError):
-            message = detail[:300]
+        except (json.JSONDecodeError, TypeError, ValueError):
+            message = detail[:300] if detail else fallback
+        else:
+            message = _error_text(parsed, fallback=fallback, status=exc.code)
         raise PushError(f"工作台拒绝请求（HTTP {exc.code}）：{message}") from None
     except urllib.error.URLError as exc:
         raise PushError(f"无法连接工作台界面（8765）：{exc.reason}") from None
     try:
         parsed = json.loads(raw)
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, TypeError, ValueError):
         raise PushError("工作台界面返回了非 JSON 响应。") from None
     if not isinstance(parsed, dict):
         raise PushError("工作台界面返回格式不正确。")
     if not parsed.get("ok"):
-        error = parsed.get("error")
-        message = error.get("message") if isinstance(error, dict) else str(error)
+        message = _error_text(parsed, fallback="未知错误")
         raise PushError(f"工作台请求失败：{message}")
     return parsed
 
